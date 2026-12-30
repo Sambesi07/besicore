@@ -61,7 +61,8 @@ export default defineConfig(({ mode }) => ({
       registerType: 'prompt',
       injectRegister: false,
       includeAssets: ['icons/*.png', 'favicon.svg'],
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'] },
+      // Die Termindatei muss der Server liefern, sonst bekäme Safari stattdessen die App
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], navigateFallbackDenylist: [/\.ics$/] },
       manifest: {
         name: 'BesiCore',
         short_name: 'BesiCore',

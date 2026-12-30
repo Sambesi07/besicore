@@ -8,6 +8,7 @@ import { overdueTasks, tasksOn } from '../../lib/tasks';
 import { moveTasks } from '../../state/actions';
 import { href, selectDay, useDay } from '../../state/app';
 import { useList, useSettings, useStore } from '../../state/store';
+import { BalanceReminder } from '../finance/BalanceReminder';
 import { BudgetCard } from '../finance/BudgetCard';
 import { QuickAdd, TaskList } from '../tasks/TaskList';
 
@@ -66,6 +67,7 @@ export function Dashboard() {
           <button type="button" className="icon-btn" aria-label="Nächster Tag" onClick={() => selectDay(addDays(selected, 1))}><ChevronRight size={20} /></button>
         </div>
       </div>
+      <BalanceReminder />
       <div className="columns two">{columns.map((cards, i) => <div key={i}>{cards.map((c) => render(c, selected))}</div>)}</div>
     </>
   );

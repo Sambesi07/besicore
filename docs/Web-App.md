@@ -2,7 +2,7 @@
 
 Die Web-App läuft auf iPhone, Tablet und PC, auch offline. Deine Einträge bleiben im Speicher des jeweiligen Geräts. Der Anbieter liefert nur die leere App aus und bekommt deine Daten nicht.
 
-Erinnerungen erscheinen nur, solange die App geöffnet ist.
+Erinnerungen erscheinen nur, solange die App geöffnet ist. Ausnahme: An den Kontostand am Monatsende erinnert ein Kalendertermin (`public/kontostand-erinnerung.ics`), den man in den Einstellungen selbst hinzufügt.
 
 ## 1. Adresse
 

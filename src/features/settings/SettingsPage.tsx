@@ -16,6 +16,7 @@ import { setGoal } from '../../state/actions';
 import { href, useToday } from '../../state/app';
 import { commit, getData, put, restore, useList, useSettings } from '../../state/store';
 import { toast } from '../../state/toast';
+import { CalendarReminder } from '../finance/BalanceReminder';
 import { BudgetSheet } from '../finance/Variable';
 import { CATEGORY_LABEL, LOG_META } from '../labels';
 
@@ -121,6 +122,7 @@ function Reminders() {
       <p className="muted small" style={{ marginTop: 10 }}>
         {isNative() ? 'Erinnerungen kommen auch bei geschlossener App. Geplant wird jeweils für 14 Tage, öffne BesiCore also mindestens alle zwei Wochen.' : 'Im Browser erscheinen Erinnerungen nur, solange BesiCore geöffnet ist. Zuverlässig bei geschlossener App arbeiten sie in der iPhone-App.'}
       </p>
+      {!isNative() && <><hr className="divider" /><CalendarReminder /></>}
     </Card>
   );
 }

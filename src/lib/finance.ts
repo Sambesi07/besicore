@@ -215,6 +215,17 @@ export function monthComparisons(d: Pick<FinanceData, 'fixedItems' | 'budgets' |
   return { done, next: { month, target: start ? start.amount + monthPlan(d, month).surplus : null } };
 }
 
+/**
+ * Monat, für den der Kontostand am Monatsende einzutragen ist: am letzten Tag, bis ein Eintrag von diesem Tag da ist,
+ * danach bis zum 3., solange der Abschluss des Vormonats fehlt.
+ */
+export function balanceDue(d: Pick<FinanceData, 'fixedItems' | 'balances'>, today: ISODate): MonthKey | null {
+  if (!d.fixedItems.length && !d.balances.length) return null;
+  const month = monthOf(today), previous = addMonths(month, -1);
+  if (today === monthEnd(month)) return d.balances.some((b) => berlinParts(b.at).date === today) ? null : month;
+  return +today.slice(8, 10) <= CLOSING_DAYS && !closingBalance(d.balances, previous, today) ? previous : null;
+}
+
 /* ---------- Prognose ---------- */
 
 export interface OpenPayment { item: FixedItem; month: MonthKey; amount: Cents; due: ISODate | null }

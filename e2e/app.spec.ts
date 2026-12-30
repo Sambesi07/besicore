@@ -677,3 +677,29 @@ test('Monatsvergleich: Kontostand am Monatsende gegen geplanten Überschuss', as
   await go(page, 'finanzen/uebersicht');
   await expect(page.locator('.tile', { hasText: 'Februar 2027: weniger ausgegeben als geplant' }).locator('strong')).toHaveText(text('35,00 €'));
 });
+
+test('Erinnerung an den Kontostand am Monatsletzten', async ({ page, request }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }));
+  await open(page, 'dashboard', '2027-01-30T19:00:00Z');
+  const hint = page.getByRole('region', { name: 'Erinnerung Kontostand' });
+  await expect(hint).toHaveCount(0);
+  await settle(page);
+  await page.clock.setSystemTime(new Date('2027-01-31T08:00:00Z'));
+  await page.reload();
+  await expect(hint).toContainText('Heute ist Monatsende');
+  await hint.getByRole('link', { name: 'Zum Kontostand' }).click();
+  await page.getByRole('button', { name: /^Kontostand (aktualisieren|eintragen)$/ }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Kontostand' }).fill('1690');
+  await page.getByRole('button', { name: 'Kontostand bestätigen' }).click();
+  await go(page, 'dashboard');
+  await expect(page.locator('h1')).toContainText('Hallo');
+  await expect(hint).toHaveCount(0);
+
+  // Mitteilung bei geschlossener App: wiederkehrender Termin, auf dem Home-Bildschirm über Safari
+  await go(page, 'einstellungen');
+  const link = await page.getByRole('link', { name: 'Termin zum Kalender hinzufügen' }).getAttribute('href');
+  expect(link).toBe('x-safari-http://localhost:4274/kontostand-erinnerung.ics');
+  const ics = await (await request.get('/kontostand-erinnerung.ics')).text();
+  expect(ics).toContain('\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=-1\r\n');
+  expect(ics).toContain('\r\nBEGIN:VALARM\r\n');
+});

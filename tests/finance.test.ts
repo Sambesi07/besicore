@@ -241,6 +241,19 @@ describe('Monatsvergleich', () => {
     expect(run([dec, late], '2027-02-02').done[0].actual).toBe(65000);
     expect(run([dec, tooLate], '2027-02-04').done).toEqual([]);
   });
+  it('fordert den Kontostand am Monatsletzten an, bis er eingetragen ist', () => {
+    const due = (balances: ReturnType<typeof balance>[], today: string) => f.balanceDue(fin({ ...plan, balances }), today);
+    const newYear = balance('2027-01-01', '00:00', 100000); // bestätigter Vorschlag ersetzt den Eintrag am Monatsletzten nicht
+    expect(due([], '2026-12-30')).toBeNull();
+    expect(due([newYear], '2026-12-31')).toBe('2026-12');
+    expect(due([dec], '2026-12-31')).toBeNull();
+    expect(due([newYear], '2027-01-02')).toBeNull();
+    expect(due([dec], '2027-02-03')).toBe('2027-01');
+    expect(due([dec], '2027-02-04')).toBeNull();
+    expect(due([dec], '2028-02-28')).toBeNull();
+    expect(due([dec], '2028-02-29')).toBe('2028-02');
+    expect(f.balanceDue(fin({}), '2026-12-31')).toBeNull();
+  });
   it('erinnert bis zum 3. an den Vormonat und überspringt danach die Lücke', () => {
     expect(run([dec], '2027-02-03').next).toEqual({ month: '2027-01', target: 180000 });
     expect(run([dec], '2027-02-04').next).toEqual({ month: '2027-02', target: null });

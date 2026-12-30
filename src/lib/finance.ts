@@ -1,0 +1,239 @@
+/**
+ * Finanzberechnung. Reine Funktionen ohne UI- oder Speicherzugriff, alle Beträge in Cent.
+ */
+import type { Balance, Budget, Expense, ExpenseCategory, FixedItem, Payment } from '../data/schema';
+import { EXPENSE_CATEGORIES } from '../data/schema';
+import type { Cents } from './money';
+import {
+  addMonths, berlinParts, clampedDay, daysInMonth, monthEnd, monthOf, monthStart, weekDays,
+  type ISODate, type MonthKey,
+} from './dates';
+
+export interface FinanceData {
+  fixedItems: FixedItem[];
+  payments: Payment[];
+  budgets: Budget[];
+  expenses: Expense[];
+  balances: Balance[];
+}
+
+const sum = (values: Cents[]): Cents => values.reduce((a, b) => a + b, 0);
+
+/* ---------- Variable Budgets ---------- */
+
+/** Monatsbudget: der jüngste Eintrag, der spätestens in diesem Monat gilt. */
+export function monthBudget(budgets: Budget[], category: ExpenseCategory, month: MonthKey): Cents {
+  let best: Budget | undefined;
+  for (const b of budgets) {
+    if (b.category === category && b.from <= month && (!best || b.from > best.from)) best = b;
+  }
+  return best?.amount ?? 0;
+}
+
+export const totalMonthBudget = (budgets: Budget[], month: MonthKey): Cents =>
+  sum(EXPENSE_CATEGORIES.map((c) => monthBudget(budgets, c, month)));
+
+/** Centgenauer Tagesanteil: die Summe über alle Tage ergibt exakt das Monatsbudget. */
+export function dailyShare(monthly: Cents, day: number, days: number): Cents {
+  return Math.floor((monthly * day) / days) - Math.floor((monthly * (day - 1)) / days);
+}
+
+export function dayBudget(budgets: Budget[], category: ExpenseCategory, date: ISODate): Cents {
+  const month = monthOf(date);
+  return dailyShare(monthBudget(budgets, category, month), +date.slice(8, 10), daysInMonth(month));
+}
+
+/** Wochenbudget (Mo–So); bei einem Monatswechsel zählen die Tagesanteile beider Monate. */
+export const weekBudget = (budgets: Budget[], category: ExpenseCategory, date: ISODate): Cents =>
+  sum(weekDays(date).map((d) => dayBudget(budgets, category, d)));
+
+export function spent(expenses: Expense[], category: ExpenseCategory | null, from: ISODate, to: ISODate): Cents {
+  return sum(expenses.filter((e) => (!category || e.category === category) && e.date >= from && e.date <= to).map((e) => e.amount));
+}
+
+export interface BudgetUsage { budget: Cents; spent: Cents; remaining: Cents }
+const usage = (budget: Cents, used: Cents): BudgetUsage => ({ budget, spent: used, remaining: budget - used });
+
+export function weekUsage(d: Pick<FinanceData, 'budgets' | 'expenses'>, category: ExpenseCategory, date: ISODate): BudgetUsage {
+  const days = weekDays(date);
+  return usage(weekBudget(d.budgets, category, date), spent(d.expenses, category, days[0], days[6]));
+}
+export function monthUsage(d: Pick<FinanceData, 'budgets' | 'expenses'>, category: ExpenseCategory, month: MonthKey): BudgetUsage {
+  return usage(monthBudget(d.budgets, category, month), spent(d.expenses, category, monthStart(month), monthEnd(month)));
+}
+export const totalUsage = (list: BudgetUsage[]): BudgetUsage =>
+  usage(sum(list.map((u) => u.budget)), sum(list.map((u) => u.spent)));
+
+/* ---------- Fixe Einnahmen und Ausgaben ---------- */
+
+/** Buchungstermin im Monat oder null, solange kein Tag eingestellt ist. */
+export const dueDate = (item: Pick<FixedItem, 'day'>, month: MonthKey): ISODate | null =>
+  item.day === null ? null : clampedDay(month, item.day);
+
+/** Fällt in diesem Monat eine Zahlung an? Ohne Buchungstag zählt der ganze Monat von Start- bis Enddatum. */
+export function isActive(item: FixedItem, month: MonthKey): boolean {
+  const due = dueDate(item, month);
+  if (due) return due >= item.startDate && (!item.endDate || due <= item.endDate);
+  return month >= monthOf(item.startDate) && (!item.endDate || month <= monthOf(item.endDate));
+}
+
+export function itemAmount(item: FixedItem, month: MonthKey): Cents {
+  let current = item.amounts[0];
+  for (const a of item.amounts) if (a.from <= month && a.from >= current.from) current = a;
+  return current.amount;
+}
+
+/** Legt einen Betrag ab einem Monat fest; frühere Monate bleiben unverändert. */
+export function withAmountFrom(amounts: FixedItem['amounts'], from: MonthKey, amount: Cents): FixedItem['amounts'] {
+  return [...amounts.filter((a) => a.from !== from), { from, amount }].sort((a, b) => a.from.localeCompare(b.from));
+}
+
+export const paymentId = (itemId: string, month: MonthKey) => `${itemId}:${month}`;
+
+export const plannedFixed = (items: FixedItem[], kind: FixedItem['kind'], month: MonthKey): Cents =>
+  sum(items.filter((i) => i.kind === kind && isActive(i, month)).map((i) => itemAmount(i, month)));
+
+export interface MonthPlan { income: Cents; fixed: Cents; variable: Cents; total: Cents; surplus: Cents }
+
+export function monthPlan(d: Pick<FinanceData, 'fixedItems' | 'budgets'>, month: MonthKey): MonthPlan {
+  const income = plannedFixed(d.fixedItems, 'income', month);
+  const fixed = plannedFixed(d.fixedItems, 'expense', month);
+  const variable = totalMonthBudget(d.budgets, month);
+  return { income, fixed, variable, total: fixed + variable, surplus: income - fixed - variable };
+}
+
+/**
+ * Monat, dessen Planwerte die Übersicht zeigt: der laufende Monat oder,
+ * wenn der Plan erst später beginnt, der erste Planmonat.
+ */
+export function planMonth(items: FixedItem[], current: MonthKey): MonthKey {
+  if (!items.length || items.some((i) => monthOf(i.startDate) <= current)) return current;
+  return items.map((i) => monthOf(i.startDate)).sort()[0];
+}
+
+/* ---------- Kontostand ---------- */
+
+/** Maßgeblich ist der zuletzt bestätigte Eintrag. */
+export function latestBalance(balances: Balance[]): Balance | null {
+  let best: Balance | null = null;
+  for (const b of balances) if (!best || b.createdAt > best.createdAt) best = b;
+  return best;
+}
+
+type Booking = { date: ISODate; recordedAt: string; balanceOverride: Expense['balanceOverride'] };
+
+/**
+ * Steckt eine Buchung schon im bestätigten Kontostand?
+ * Ja, wenn sie vor dem Tag des Kontostands liegt oder am selben Tag vorher erfasst wurde.
+ * Eine ausdrückliche Angabe des Nutzers gilt nur für den Kontostand, zu dem sie gemacht wurde.
+ */
+export function isIncluded(b: Booking, balance: Balance): boolean {
+  if (b.balanceOverride?.balanceId === balance.id) return b.balanceOverride.included;
+  const day = berlinParts(balance.at).date;
+  if (b.date !== day) return b.date < day;
+  return b.recordedAt <= balance.at;
+}
+
+export interface OpenBooking {
+  id: string; source: 'expense' | 'payment'; label: string; date: ISODate; amount: Cents; included: boolean;
+}
+
+export interface BalanceState {
+  anchor: Balance;
+  /** Aktueller Kontostand = bestätigter Stand + noch nicht enthaltene Buchungen */
+  current: Cents;
+  /** Vorzeichenrichtige Summe der Buchungen seit dem bestätigten Stand */
+  delta: Cents;
+  notIncluded: number;
+}
+
+export function balanceState(d: FinanceData): BalanceState | null {
+  const anchor = latestBalance(d.balances);
+  if (!anchor) return null;
+  const deltas = [
+    ...d.expenses
+      .filter((e) => !isIncluded({ ...e, recordedAt: e.createdAt }, anchor))
+      .map((e) => -e.amount),
+    ...d.payments
+      .filter((p) => !isIncluded({ ...p, recordedAt: p.confirmedAt }, anchor))
+      .map((p) => (p.kind === 'income' ? p.amount : -p.amount)),
+  ];
+  const delta = sum(deltas);
+  return { anchor, delta, current: anchor.amount + delta, notIncluded: deltas.length };
+}
+
+/* ---------- Prognose ---------- */
+
+export interface OpenPayment { item: FixedItem; month: MonthKey; amount: Cents; due: ISODate | null }
+
+/** Aktive, noch nicht bestätigte Zahlungen eines Monats. */
+export function openPayments(d: Pick<FinanceData, 'fixedItems' | 'payments'>, month: MonthKey): OpenPayment[] {
+  const paid = new Set(d.payments.map((p) => paymentId(p.itemId, p.month)));
+  return d.fixedItems
+    .filter((i) => isActive(i, month) && !paid.has(paymentId(i.id, month)))
+    .map((item) => ({ item, month, amount: itemAmount(item, month), due: dueDate(item, month) }));
+}
+
+/**
+ * Offene Zahlungen aus Monaten vor `month`. Sie gelten nie automatisch als erledigt.
+ * Monate vor dem ersten bestätigten Kontostand zählen nicht: sie stecken dort bereits drin.
+ */
+export function overduePayments(d: Pick<FinanceData, 'fixedItems' | 'payments' | 'balances'>, month: MonthKey): OpenPayment[] {
+  if (!d.fixedItems.length || !d.balances.length) return [];
+  const result: OpenPayment[] = [];
+  let m = d.balances.map((b) => monthOf(berlinParts(b.at).date)).sort()[0];
+  for (; m < month; m = addMonths(m, 1)) result.push(...openPayments(d, m));
+  return result;
+}
+
+export interface MonthForecast {
+  month: MonthKey;
+  start: Cents;
+  openIncome: Cents;
+  openFixed: Cents;
+  openVariable: Cents;
+  end: Cents;
+}
+
+export interface Forecast {
+  /** Erster gerechneter Monat (laufender Monat bzw. Monat eines in der Zukunft liegenden Kontostands) */
+  baseMonth: MonthKey;
+  overdue: OpenPayment[];
+  /** Laufender Monat und zwölf Folgemonate */
+  months: MonthForecast[];
+}
+
+const openSum = (list: OpenPayment[], kind: FixedItem['kind']) =>
+  sum(list.filter((o) => o.item.kind === kind).map((o) => o.amount));
+
+/** Noch nicht verbrauchtes Budget je Kategorie, bei Überschreitung 0. */
+export const remainingVariable = (d: Pick<FinanceData, 'budgets' | 'expenses'>, month: MonthKey): Cents =>
+  sum(EXPENSE_CATEGORIES.map((c) => Math.max(0, monthUsage(d, c, month).remaining)));
+
+export function forecast(d: FinanceData, today: ISODate, following = 12): Forecast | null {
+  const state = balanceState(d);
+  if (!state) return null;
+  const currentMonth = monthOf(today);
+  const anchorMonth = monthOf(berlinParts(state.anchor.at).date);
+  // Ein Kontostand mit Stand in einem späteren Monat enthält alles, was davor liegt.
+  const baseMonth = anchorMonth > currentMonth ? anchorMonth : currentMonth;
+  const overdue = baseMonth === currentMonth ? overduePayments(d, currentMonth) : [];
+
+  const months: MonthForecast[] = [];
+  let start = state.current;
+  for (let i = 0; i <= following; i++) {
+    const month = addMonths(currentMonth, i);
+    if (month < baseMonth) {
+      months.push({ month, start, openIncome: 0, openFixed: 0, openVariable: 0, end: start });
+      continue;
+    }
+    const open = month === baseMonth ? [...overdue, ...openPayments(d, month)] : openPayments(d, month);
+    const openIncome = openSum(open, 'income');
+    const openFixed = openSum(open, 'expense');
+    const openVariable = remainingVariable(d, month);
+    const end = start + openIncome - openFixed - openVariable;
+    months.push({ month, start, openIncome, openFixed, openVariable, end });
+    start = end;
+  }
+  return { baseMonth, overdue, months };
+}

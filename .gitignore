@@ -1,0 +1,32 @@
+node_modules/
+dist/
+dist-e2e/
+dist-privat/
+dev-dist/
+coverage/
+test-results/
+playwright-report/
+*.local
+.DS_Store
+
+# Private Finanzdaten: niemals einchecken
+src/data/private/*
+!src/data/private/README.md
+*.xls
+*.xlsx
+*.csv
+.~lock.*
+besicore-sicherung-*.json
+besicore-*.csv
+
+# iOS: enthält die gebaute App samt privater Startdaten
+ios/App/App/public/
+ios/App/build/
+ios/App/Pods/
+ios/DerivedData/
+ios/App/App/capacitor.config.json
+ios/App/App/config.xml
+xcuserdata/
+
+# Lokale Werkzeuge
+.claude/

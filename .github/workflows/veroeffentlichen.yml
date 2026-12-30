@@ -1,0 +1,56 @@
+# Baut die App und stellt sie auf GitHub Pages bereit. Schlägt eine Prüfung fehl, bleibt die alte Fassung online.
+name: Veröffentlichen
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Keine persönlichen Daten
+        run: |
+          if git ls-files | grep -vx 'src/data/private/README.md' | grep -iE '(^|/)private/|(^|/)dist|\.(xlsx?|xlsm|ods|csv)$|sicherung[^/]*\.json$|(^|/)seed\.json$'; then
+            echo "Gesperrte Dateien gefunden, Abbruch."; exit 1
+          fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+  ablaeufe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # Chrome ist auf den GitHub-Rechnern vorinstalliert
+      - run: npm run e2e
+  bereitstellen:
+    needs: [bauen, ablaeufe]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.seite.outputs.page_url }}
+    steps:
+      - id: seite
+        uses: actions/deploy-pages@v5

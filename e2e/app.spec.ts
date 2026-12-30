@@ -1,0 +1,471 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+const iphone = { width: 390, height: 844 };
+/** Donnerstag, 14. Januar 2027, 11:00 Uhr in Berlin */
+const NOW = '2027-01-14T10:00:00Z';
+
+async function open(page: Page, path = 'dashboard', time = NOW) {
+  await page.clock.install({ time: new Date(time) });
+  await page.goto(`/#/${path}`);
+  await expect(page.locator('h1')).toBeVisible();
+}
+const go = async (page: Page, path: string) => { await page.evaluate((p) => { location.hash = `#/${p}`; }, path); };
+const card = (page: Page, title: string) => page.locator('section.glass').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+const day = (page: Page, category: string, name: string) => page.getByRole('button', { name: new RegExp(`^${category}, ${name},`) });
+const text = (s: string) => s.replace(/ /g, '\u00a0');
+/** Wartet, bis der Datensatz wirklich in der Datenbank liegt. */
+const settle = (page: Page) => page.waitForTimeout(150);
+
+test.use({ viewport: iphone });
+
+test('Wochen-Logs: abhaken, zählen, speichern, wieder entfernen', async ({ page }) => {
+  await open(page);
+  for (const [name, unit] of [['Gym Workout', '4 Einheiten'], ['Hüftmobility', '7 Tage'], ['Schulter & Nacken Mobility', '7 Tage'], ['Zucker Log', '7 Tage']]) {
+    await day(page, name, 'Montag').click();
+    await day(page, name, 'Donnerstag').click();
+    await expect(card(page, name)).toContainText(`2 / ${unit}`);
+    await expect(day(page, name, 'Freitag')).toBeDisabled();
+    await expect(day(page, name, 'Montag').locator('.dot')).toHaveCSS('background-color', 'rgb(198, 244, 50)');
+  }
+  await settle(page);
+  await page.reload();
+  await expect(card(page, 'Gym Workout')).toContainText('2 / 4');
+  await day(page, 'Gym Workout', 'Montag').click();
+  await expect(card(page, 'Gym Workout')).toContainText('1 / 4');
+  await expect(day(page, 'Gym Workout', 'Montag')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('Alle sieben Tage und Karten passen auf das kleinste iPhone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await open(page);
+  await expect(page.locator('.week')).toHaveCount(4);
+  await expect(page.locator('main section.glass')).toHaveCount(7);
+  const boxes = await page.locator('.day').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [r.left, r.right, r.width]));
+  expect(boxes).toHaveLength(28);
+  for (const [l, r, w] of boxes) { expect(l).toBeGreaterThanOrEqual(0); expect(r).toBeLessThanOrEqual(320); expect(w).toBeGreaterThanOrEqual(34); }
+});
+
+test('Wochenwechsel passiert von selbst, alte Woche bleibt bearbeitbar', async ({ page }) => {
+  await open(page, 'dashboard', '2027-01-03T22:59:00Z'); // Sonntag 23:59
+  await day(page, 'Gym Workout', 'Sonntag').click();
+  await expect(card(page, 'Gym Workout')).toContainText('1 / 4');
+  await page.clock.runFor(90_000);
+  await expect(page.locator('.page-head')).toContainText('Montag, 4. Januar 2027');
+  await expect(card(page, 'Gym Workout')).toContainText('0 / 4');
+  await go(page, 'gym');
+  await page.getByRole('button', { name: 'Woche zurück' }).click();
+  await expect(card(page, 'Wochenübersicht')).toContainText('KW 53');
+  await expect(card(page, 'Wochenübersicht')).toContainText('1 / 4');
+  await day(page, 'Gym Workout', 'Dienstag').click();
+  await expect(card(page, 'Wochenübersicht')).toContainText('2 / 4');
+});
+
+test('Wochenziel ändern lässt frühere Wochen unverändert', async ({ page }) => {
+  await open(page, 'gym');
+  await page.getByRole('button', { name: 'Woche zurück' }).click();
+  await day(page, 'Gym Workout', 'Montag').click();
+  await page.getByRole('button', { name: 'Wochenziel verringern' }).click();
+  await expect(card(page, 'Wochenübersicht')).toContainText('1 / 4');
+  await page.getByRole('button', { name: 'Woche vor' }).click();
+  await expect(card(page, 'Wochenübersicht')).toContainText('0 / 3');
+});
+
+test('Gym: Trainingsart eintragen und eigene Art anlegen', async ({ page }) => {
+  await open(page, 'gym');
+  await page.getByLabel('Neue Trainingsart').fill('Hyrox');
+  await page.getByRole('button', { name: 'Trainingsart hinzufügen' }).click();
+  await page.getByRole('button', { name: 'Eintragen' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Hyrox' }).click();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card(page, 'Trainingshistorie')).toContainText('Hyrox');
+  await expect(card(page, 'Trainingsarten')).toContainText('1 Einheit');
+});
+
+test('Zucker: drei Zustände, Serien, einheitliche Dashboard-Karte', async ({ page }) => {
+  await open(page, 'zucker');
+  for (const d of ['Montag', 'Dienstag', 'Mittwoch']) await day(page, 'Zucker Log', d).click();
+  await expect(page.locator('.tile', { hasText: 'Aktuelle Serie' })).toContainText('3 Tage');
+  await page.getByRole('button', { name: 'Eintragen' }).click();
+  await page.getByRole('radio', { name: 'Süßigkeiten gegessen' }).click();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.locator('.tile', { hasText: 'Aktuelle Serie' })).toContainText('0 Tage');
+  await expect(page.locator('.tile', { hasText: 'Längste Serie' })).toContainText('3 Tage');
+  await go(page, 'dashboard');
+  await expect(day(page, 'Zucker Log', 'Donnerstag')).toHaveAttribute('aria-pressed', 'false');
+  await expect(day(page, 'Zucker Log', 'Donnerstag')).not.toHaveClass(/missed/);
+});
+
+test('Mobility: Übung mit Bild und Routine, Bereiche getrennt', async ({ page }) => {
+  await open(page, 'huefte');
+  await page.getByRole('button', { name: 'Übung anlegen' }).click();
+  await page.getByLabel('Name').fill('90/90 Stretch');
+  await page.getByLabel('Sätze').fill('3');
+  await page.getByLabel('Dauer (Sek.)').fill('60');
+  await page.locator('input[type=file]').setInputFiles('public/icons/icon-192.png');
+  await expect(page.locator('.photo')).toBeVisible();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card(page, 'Übungen und Routinen')).toContainText('3 Sätze, 1 Min.');
+  await page.getByRole('radio', { name: 'Routinen' }).click();
+  await page.getByRole('button', { name: 'Routine anlegen' }).click();
+  await page.getByLabel('Name').fill('Morgens');
+  await page.getByRole('checkbox', { name: '90/90 Stretch' }).click();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card(page, 'Übungen und Routinen')).toContainText('1 Übung');
+  await settle(page);
+  await page.reload();
+  await expect(page.locator('img.thumb')).toBeVisible();
+  await go(page, 'nacken');
+  await expect(card(page, 'Übungen und Routinen')).toContainText('Lege deine erste Übung');
+});
+
+test('Aufgaben: anlegen, abhaken, bearbeiten, löschen, rückgängig', async ({ page }) => {
+  await open(page);
+  const todo = card(page, 'To-do-Liste');
+  await todo.getByPlaceholder('Neue Aufgabe').fill('Reifen wechseln');
+  await page.keyboard.press('Enter');
+  await todo.getByPlaceholder('Neue Aufgabe').fill('Einkaufen');
+  await page.keyboard.press('Enter');
+  await expect(todo).toContainText('0 / 2 erledigt');
+  await page.getByRole('checkbox', { name: 'Einkaufen erledigen' }).click();
+  await expect(todo).toContainText('1 / 2 erledigt');
+  await expect(page.locator('.done-text')).toHaveCSS('text-decoration-line', 'line-through');
+  await page.getByRole('checkbox', { name: 'Einkaufen wieder öffnen' }).click();
+  await expect(todo).toContainText('0 / 2 erledigt');
+  await page.getByRole('button', { name: 'Reifen wechseln bearbeiten' }).click();
+  await page.getByLabel('Titel').fill('Winterreifen wechseln');
+  await page.getByRole('radio', { name: 'Hoch' }).click();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(todo).toContainText('Hohe Priorität');
+  await page.getByRole('button', { name: 'Einkaufen löschen' }).click();
+  await expect(todo).toContainText('0 / 1 erledigt');
+  await page.getByRole('button', { name: 'Rückgängig' }).click();
+  await expect(todo).toContainText('0 / 2 erledigt');
+  await settle(page);
+  await page.reload();
+  await expect(card(page, 'To-do-Liste')).toContainText('Winterreifen wechseln');
+});
+
+test('Aufgaben: Wiederholung, Übertrag und Historie', async ({ page }) => {
+  await open(page, 'todo');
+  await page.getByRole('button', { name: 'Aufgabe anlegen' }).click();
+  await page.getByLabel('Titel').fill('Müll rausbringen');
+  await page.getByRole('radio', { name: 'Wöchentlich' }).click();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card(page, 'Wiederkehrende Aufgaben')).toContainText('Do');
+  await page.getByPlaceholder('Neue Aufgabe').fill('Steuer');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /Unerledigte auf/ }).click();
+  await expect(card(page, 'Heute')).toContainText('Keine Aufgaben');
+  await page.getByRole('radio', { name: 'Woche', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Steuer erledigen' }).click();
+  await page.getByRole('button', { name: 'Woche vor' }).click();
+  await expect(card(page, 'Woche')).toContainText('Müll rausbringen');
+  await page.getByRole('radio', { name: 'Erledigt' }).click();
+  await expect(card(page, 'Erledigte Aufgaben')).toContainText('Steuer');
+});
+
+test('Ausgaben: Wochenbudget, Überschreitung, ändern und löschen', async ({ page }) => {
+  await open(page);
+  const budget = card(page, 'Wochenbudget');
+  // Beispieldaten: 500 € im Januar, Woche 11.–17.1.
+  await expect(budget).toContainText(text('112,90 €'));
+  await expect(budget.locator('input[type=range]')).toHaveCount(0);
+  await budget.getByLabel('Betrag').fill('30');
+  await budget.getByLabel('Notiz (optional)').fill('Tanken');
+  await budget.getByRole('button', { name: 'Hinzufügen' }).click();
+  await expect(budget).toContainText(text('82,90 €'));
+  const fuel = budget.locator('.budget-row').first();
+  await expect(fuel).toContainText(text('-7,42 €'));
+  await expect(fuel.locator('.danger')).toHaveCSS('color', 'rgb(255, 85, 85)');
+  await expect(fuel.locator('.bar')).toHaveClass(/over/);
+  await budget.getByLabel('Betrag').fill('abc');
+  await budget.getByRole('button', { name: 'Hinzufügen' }).click();
+  await expect(budget.getByRole('alert')).toBeVisible();
+  await settle(page);
+  await page.reload();
+  await expect(card(page, 'Wochenbudget')).toContainText(text('82,90 €'));
+
+  await go(page, 'finanzen/historie');
+  const list = card(page, 'Ausgaben');
+  await page.getByLabel('Ausgaben durchsuchen').fill('gibtsnicht');
+  await expect(list).toContainText('Keine Ausgabe passt');
+  await page.getByLabel('Ausgaben durchsuchen').fill('tank');
+  await list.getByRole('button', { name: /bearbeiten/ }).click();
+  await page.getByRole('dialog').getByLabel('Betrag').fill('12,50');
+  await page.getByRole('radio', { name: 'Essen' }).last().click();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(list).toContainText(text('12,50 €'));
+  await page.getByLabel('Kategorie').first().selectOption('fuel');
+  await expect(list).toContainText('Keine Ausgabe passt');
+  await page.getByLabel('Kategorie').first().selectOption('all');
+  await list.getByRole('button', { name: /bearbeiten/ }).click();
+  await page.getByRole('button', { name: 'Löschen' }).click();
+  await go(page, 'dashboard');
+  await expect(card(page, 'Wochenbudget').locator('.big')).toHaveText(text('112,90 €'));
+});
+
+test('Kontostand und Prognose: keine Doppelbuchungen', async ({ page }) => {
+  await open(page, 'finanzen/uebersicht');
+  const tile = (name: string) => page.locator('.tile', { hasText: name }).locator('strong');
+  await expect(tile('Geplanter Überschuss')).toHaveText(text('775,00 €'));
+  await page.getByRole('button', { name: 'Bestätigen', exact: true }).click();
+  await expect(tile('Aktueller Kontostand')).toHaveText(text('1.000,00 €'));
+  await expect(tile('Prognose Ende Januar')).toHaveText(text('1.775,00 €'));
+
+  // Miete bestätigen: Kontostand sinkt, Prognose bleibt gleich
+  await go(page, 'finanzen/ausgaben');
+  await page.getByRole('button', { name: /Miete: Offen/ }).click();
+  await page.getByRole('button', { name: 'Als abgebucht bestätigen' }).click();
+  await expect(page.getByRole('button', { name: /Miete: Abgebucht/ })).toBeVisible();
+  await go(page, 'finanzen/uebersicht');
+  await expect(tile('Aktueller Kontostand')).toHaveText(text('300,00 €'));
+  await expect(tile('Prognose Ende Januar')).toHaveText(text('1.775,00 €'));
+
+  // Neuer Kontostand enthält alles bis jetzt
+  await go(page, 'finanzen/kontostand');
+  await page.getByRole('button', { name: 'Kontostand aktualisieren' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Kontostand' }).fill('250,00');
+  await page.getByRole('checkbox', { name: /Ratenzahlung/ }).click();
+  await page.getByRole('button', { name: 'Kontostand bestätigen' }).click();
+  await expect(card(page, 'Aktueller Kontostand').locator('.big')).toHaveText(text('250,00 €'));
+  await expect(card(page, 'Kontostandhistorie').locator('li')).toHaveCount(2);
+  await go(page, 'finanzen/prognose');
+  // 250 + 2000 Gehalt − 500 Budgets, Miete und Rate stecken im Kontostand
+  await expect(card(page, 'Ende Januar 2027').locator('.big')).toHaveText(text('1.750,00 €'));
+  const rows = card(page, 'Die nächsten zwölf Monate').locator('tbody tr');
+  await expect(rows).toHaveCount(12);
+  await expect(rows.first()).toContainText(text('2.525,00 €')); // Februar mit letzter Rate
+  await expect(rows.nth(1)).toContainText(text('3.325,00 €')); // März ohne Rate
+  await expect(rows.last()).toContainText('Januar 2028');
+  await expect(page.locator('main canvas, main svg.chart')).toHaveCount(0);
+});
+
+test('Fixe Posten: Tag 31 im Februar, Betrag ab Monat, löschen', async ({ page }) => {
+  await open(page, 'finanzen/ausgaben');
+  await page.getByRole('button', { name: 'Ausgabe anlegen' }).click();
+  await page.getByLabel('Bezeichnung').fill('Versicherung');
+  await page.getByLabel('Betrag pro Monat').fill('10');
+  await page.getByRole('textbox', { name: 'Abbuchungstag' }).fill('31');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  const list = card(page, 'Fixe Ausgaben');
+  await expect(list).toContainText('Abbuchung am 31.01.2027');
+  await page.getByRole('button', { name: 'Monat vor' }).click();
+  await expect(list).toContainText('Abbuchung am 28.02.2027');
+  await page.getByRole('button', { name: 'Monat vor' }).click();
+  await expect(list).not.toContainText('Ratenzahlung');
+  await expect(card(page, 'Nicht aktiv im März 2027')).toContainText('Ratenzahlung');
+  await list.getByRole('button', { name: /^Versicherung/ }).first().click();
+  await page.getByLabel('Betrag pro Monat').fill('15');
+  await page.getByLabel('Neuer Betrag gilt ab').selectOption('2027-03');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(list).toContainText(text('15,00 €'));
+  await page.getByRole('button', { name: 'Monat zurück' }).click();
+  await expect(list).toContainText(text('10,00 €'));
+  await list.getByRole('button', { name: /^Versicherung/ }).first().click();
+  await page.getByRole('button', { name: 'Löschen' }).click();
+  await page.getByRole('button', { name: 'Löschen' }).click();
+  await expect(list).not.toContainText('Versicherung');
+});
+
+test('Fehlende Buchungstage gesammelt eintragen', async ({ page }) => {
+  await open(page, 'finanzen/ausgaben');
+  await page.getByRole('button', { name: 'Tage eintragen' }).click();
+  await page.getByLabel('Abbuchungstag Miete').fill('45');
+  await expect(page.getByRole('button', { name: 'Speichern' })).toBeDisabled();
+  await page.getByLabel('Abbuchungstag Miete').fill('3');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card(page, 'Fixe Ausgaben')).toContainText('Abbuchung am 03.01.2027');
+  await expect(page.getByRole('button', { name: /Miete: Offen/ })).toBeVisible();
+  await expect(card(page, 'Abbuchungstag einstellen')).toContainText('Bei 1 Posten');
+});
+
+test('Budgetänderung gilt ab gewähltem Monat', async ({ page }) => {
+  await open(page, 'finanzen/variabel');
+  await page.getByRole('button', { name: 'Budget für Sprit ändern' }).click();
+  await page.getByRole('textbox', { name: 'Monatsbudget' }).fill('200');
+  await page.getByLabel('Gilt ab').selectOption('2027-02');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card(page, 'Monatsbudgets')).toContainText(text('500,00 €'));
+  await page.getByRole('button', { name: 'Monat vor' }).click();
+  await expect(card(page, 'Monatsbudgets')).toContainText(text('600,00 €'));
+});
+
+test('Sicherung, Wiederherstellung und CSV', async ({ page }) => {
+  await open(page);
+  await day(page, 'Gym Workout', 'Montag').click();
+  await go(page, 'einstellungen');
+  const [backup] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Vollständige Sicherung speichern' }).click()]);
+  expect(backup.suggestedFilename()).toBe('besicore-sicherung-2027-01-14.json');
+  const file = await backup.path();
+  await page.getByLabel('Benutzername').fill('Test');
+  await go(page, 'dashboard');
+  await expect(page.locator('h1')).toHaveText('Hallo, Test!');
+  await day(page, 'Gym Workout', 'Montag').click();
+  await go(page, 'einstellungen');
+  const upload = page.locator('input[type=file]');
+  await upload.setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"x":1}') });
+  await expect(page.locator('.toast')).toContainText('keine BesiCore-Sicherung');
+  await upload.setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: await readFile(file) });
+  await page.getByRole('button', { name: 'Daten ersetzen' }).click();
+  await settle(page);
+  await page.goto('/#/dashboard');
+  await page.reload();
+  await expect(page.locator('h1')).toHaveText('Hallo, Alex!');
+  await expect(card(page, 'Gym Workout')).toContainText('1 / 4');
+  await go(page, 'einstellungen');
+  await page.getByLabel('Daten für den Export').selectOption('logs');
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Als CSV speichern' }).click()]);
+  expect(await readFile(await csv.path(), 'utf8')).toContain('11.01.2027;Gym Workout;Erledigt');
+});
+
+test('Dashboard-Reihenfolge lässt sich ändern', async ({ page }) => {
+  await open(page, 'einstellungen');
+  await page.getByRole('button', { name: 'Hüftmobility nach oben' }).click();
+  await go(page, 'dashboard');
+  await expect(page.locator('main h2').first()).toHaveText('Hüftmobility');
+});
+
+test('Alle Karten nutzen dasselbe Glasdesign', async ({ page }) => {
+  await open(page);
+  const styles = new Set<string>();
+  for (const p of ['dashboard', 'gym', 'huefte', 'zucker', 'todo', 'finanzen/uebersicht', 'finanzen/prognose', 'einstellungen']) {
+    await go(page, p);
+    await expect(page.locator('main .glass').first()).toBeVisible();
+    for (const s of await page.locator('main .glass').evaluateAll((els) => els.map((e) => { const c = getComputedStyle(e); return [c.backgroundImage, c.backgroundColor, c.borderColor, c.borderRadius, c.boxShadow, c.backdropFilter].join('|'); }))) styles.add(s);
+  }
+  expect(styles.size).toBe(1);
+  expect([...styles][0]).toContain('blur(16px)');
+  expect([...styles][0]).toContain('16px');
+});
+
+/** Stellt die Brücke der iPhone-App nach, um die Kalenderkarte mit allen Berechtigungen zu prüfen. */
+async function fakeIPhone(page: Page, status: string, events: object[]) {
+  await page.addInitScript(({ status: initial, events: list }) => {
+    const files = JSON.parse(localStorage.getItem('files') ?? '{}');
+    let current = initial;
+    const calls: unknown[] = [];
+    const methods = (names: string[]) => names.map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
+    const handlers: Record<string, (o: Record<string, never>) => unknown> = {
+      getPermission: () => ({ status: current }),
+      askPermission: () => { current = 'granted'; return { status: current }; },
+      listCalendars: () => ({ calendars: [{ id: 'a', title: 'Privat', source: 'iCloud', color: '#00AAFF' }, { id: 'b', title: 'Arbeit', source: 'iCloud', color: '#FFAA00' }] }),
+      listEvents: (o) => { calls.push(o); return { events: list }; },
+      readFile: (o) => { if (!files[o.path]) throw new Error('fehlt'); return { data: files[o.path] }; },
+      writeFile: (o) => { files[o.path] = o.data; localStorage.setItem('files', JSON.stringify(files)); return { uri: '' }; },
+      checkPermissions: () => ({ display: 'denied' }),
+    };
+    Object.assign(window, {
+      calls,
+      webkit: { messageHandlers: { bridge: { postMessage() {} } } },
+      Capacitor: {
+        PluginHeaders: [
+          { name: 'BesiCalendar', methods: methods(['getPermission', 'askPermission', 'listCalendars', 'listEvents', 'openSettings', 'addListener', 'removeListener']) },
+          { name: 'Filesystem', methods: methods(['readFile', 'writeFile']) },
+          { name: 'LocalNotifications', methods: methods(['checkPermissions']) },
+        ],
+        nativePromise: async (_p: string, m: string, o: Record<string, never>) => handlers[m](o),
+        nativeCallback: () => 'cb',
+      },
+    });
+  }, { status, events });
+}
+const EVENTS = [
+  { id: '1', title: 'Zahnarzt', start: '2027-01-14T14:30:00.000Z', end: '2027-01-14T15:15:00.000Z', allDay: false, calendarId: 'a', calendarTitle: 'Privat', color: '#00AAFF' },
+  { id: '2', title: 'Geburtstag Mama', start: '2027-01-13T23:00:00.000Z', end: '2027-01-14T22:59:59.000Z', allDay: true, calendarId: 'a', calendarTitle: 'Privat', color: '#00AAFF' },
+];
+
+test('Kalender im Browser: ehrlicher Hinweis statt erfundener Termine', async ({ page }) => {
+  await open(page);
+  await expect(card(page, 'Heutige Kalendertermine')).toContainText('Im Browser nicht verfügbar');
+  await expect(page.locator('.event')).toHaveCount(0);
+});
+
+test('Kalender auf dem iPhone: Berechtigung, Termine, Auswahl', async ({ page }) => {
+  await fakeIPhone(page, 'prompt', EVENTS);
+  await open(page);
+  await page.getByRole('button', { name: 'Kalenderzugriff erlauben' }).click();
+  await expect(page.locator('.event')).toHaveCount(2);
+  await expect(page.locator('.event').first()).toContainText('Ganztägig');
+  await expect(page.locator('.event').last()).toContainText('15:30');
+  await expect(page.locator('.event').last()).toContainText('16:15');
+  expect(await page.evaluate(() => (window as unknown as { calls: object[] }).calls.at(-1))).toMatchObject({ start: '2027-01-13T23:00:00.000Z', end: '2027-01-14T23:00:00.000Z' });
+  await go(page, 'einstellungen');
+  await page.getByRole('checkbox', { name: /Arbeit/ }).click();
+  await go(page, 'dashboard');
+  await expect(page.locator('.event')).toHaveCount(2);
+  expect(await page.evaluate(() => (window as unknown as { calls: object[] }).calls.at(-1))).toMatchObject({ calendarIds: ['a'] });
+});
+
+test('Kalender auf dem iPhone: verweigert und leer', async ({ page, context }) => {
+  await fakeIPhone(page, 'denied', []);
+  await open(page);
+  await expect(card(page, 'Heutige Kalendertermine')).toContainText('Kein Kalenderzugriff');
+  const second = await context.newPage();
+  await fakeIPhone(second, 'granted', []);
+  await open(second);
+  await expect(card(second, 'Heutige Kalendertermine')).toContainText('Keine Termine für heute');
+});
+
+test('iPhone-App stellt Daten aus der Zweitkopie wieder her', async ({ page }) => {
+  await fakeIPhone(page, 'denied', []);
+  await open(page);
+  await day(page, 'Gym Workout', 'Montag').click();
+  await page.clock.runFor(1500);
+  await expect.poll(() => page.evaluate(() => (localStorage.getItem('files') ?? '').includes('gym:2027-01-11'))).toBe(true);
+  // iOS leert den WebView-Speicher
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('besicore'); r.onsuccess = () => ok(r.result); });
+    const names = [...db.objectStoreNames];
+    const tx = db.transaction(names, 'readwrite');
+    names.forEach((n) => tx.objectStore(n).clear());
+    await new Promise((ok) => { tx.oncomplete = ok; });
+    db.close();
+  });
+  await page.reload();
+  await expect(card(page, 'Gym Workout')).toContainText('1 / 4');
+});
+
+test('Web-App auf dem iPhone: Installationshinweis und Sicherung über Teilen', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { shared: [] });
+    Object.defineProperty(navigator, 'standalone', { value: false, configurable: true });
+    Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async (d: ShareData) => {
+        const w = window as unknown as { shared: string[]; cancel?: boolean };
+        if (w.cancel) throw new DOMException('x', 'AbortError');
+        w.shared.push(d.files![0]!.name);
+      },
+    });
+  });
+  await open(page, 'einstellungen');
+  const hint = page.getByRole('complementary', { name: 'Installation' });
+  await expect(hint).toContainText('Zum Home-Bildschirm');
+  await expect(page.getByText('Auf diesem Gerät noch nie gesichert.')).toBeVisible();
+
+  const save = page.getByRole('button', { name: 'Vollständige Sicherung speichern' });
+  await page.evaluate(() => Object.assign(window, { cancel: true }));
+  await save.click();
+  await expect(page.getByText('Auf diesem Gerät noch nie gesichert.')).toBeVisible();
+  await page.evaluate(() => Object.assign(window, { cancel: false }));
+  await save.click();
+  await expect(page.getByText('Zuletzt gesichert am')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { shared: string[] }).shared)).toEqual(['besicore-sicherung-2027-01-14.json']);
+
+  await hint.getByRole('button', { name: 'Hinweis schließen' }).click();
+  await expect(hint).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('h1')).toBeVisible();
+  await expect(hint).toHaveCount(0);
+});
+
+test('Installationshinweis fehlt auf dem PC und in der installierten App', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('complementary', { name: 'Installation' })).toHaveCount(0);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+  await page.reload();
+  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Installation' })).toHaveCount(0);
+});

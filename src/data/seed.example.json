@@ -1,0 +1,13 @@
+{
+  "format": "besicore-seed",
+  "version": 1,
+  "userName": "Alex",
+  "planStart": "2027-01",
+  "balance": { "amount": 1000.0, "date": "2027-01-01" },
+  "income": [{ "name": "Gehalt", "amount": 2000.0 }],
+  "expenses": [
+    { "name": "Miete", "amount": 700.0 },
+    { "name": "Ratenzahlung", "amount": 25.0, "endMonth": "2027-02", "note": "Letzte Zahlung bitte bestätigen" }
+  ],
+  "budgets": { "fuel": 100.0, "food": 250.0, "lifestyle": 150.0 }
+}

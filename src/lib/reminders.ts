@@ -27,7 +27,7 @@ export function planReminders(data: Data, now: Date): PlannedReminder[] {
       if (c === 'gym' && gymRestWeekdays.includes(weekday(date))) continue;
       add({
         key: `${c}:${date}`, at: berlinToInstant(date, r.time), title: LOG_META[c].label,
-        body: c === 'sugar' ? 'War dein Tag heute süßigkeitenfrei?' : 'Heute noch nicht abgehakt.',
+        body: c === 'sugar' ? 'Süßigkeiten gegessen? Dann setze das X. Sonst zählt der Tag als süßigkeitenfrei.' : 'Heute noch nicht abgehakt.',
       });
     }
     const open = tasksOn(data.tasks, rules, date).filter((t) => !t.done);

@@ -20,10 +20,6 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>BesiCore zeigt deine Termine des Tages auf dem Dashboard an. Termine werden nur gelesen und nie verändert.</string>
-	<key>NSCalendarsUsageDescription</key>
-	<string>BesiCore zeigt deine Termine des Tages auf dem Dashboard an. Termine werden nur gelesen und nie verändert.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Damit fotografierst du Bilder für deine eigenen Übungen.</string>
 	<key>UIUserInterfaceStyle</key>

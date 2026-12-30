@@ -1,6 +1,7 @@
-import type { Data } from './schema';
+import { LOG_CATEGORIES, type Data } from './schema';
 import { CATEGORY_LABEL, LOG_META } from '../features/labels';
 import { formatDate, formatInstant, formatMonth, type ISODate } from '../lib/dates';
+import { areaNames, AUTO_STATUS, autoDates } from '../lib/logs';
 import { centsToInput } from '../lib/money';
 import { forecast, itemAmount } from '../lib/finance';
 
@@ -68,13 +69,19 @@ export const CSV_EXPORTS: { id: string; label: string; build: (d: Data, today: I
   },
   {
     id: 'logs', label: 'Wochen-Logs',
-    build: (d) => [
-      ['Datum', 'Bereich', 'Status', 'Trainingsart / Routine', 'Notiz'],
-      ...Object.values(d.logs).sort((a, b) => byDate(a, b) || a.category.localeCompare(b.category)).map((l) => [
-        formatDate(l.date), LOG_META[l.category].label,
-        l.status === 'missed' ? 'Süßigkeiten gegessen' : l.category === 'sugar' ? 'Süßigkeitenfrei' : 'Erledigt',
-        (l.workoutTypeId && d.workoutTypes[l.workoutTypeId]?.name) || (l.routineId && d.routines[l.routineId]?.name) || '', l.note,
-      ]),
+    build: (d, today) => [
+      ['Datum', 'Bereich', 'Status', 'Erfassung', 'Gym-Bereiche / Routine', 'Notiz'],
+      ...[
+        ...Object.values(d.logs).map((l) => ({
+          date: l.date, category: l.category, status: l.status, source: 'Eingetragen', note: l.note,
+          detail: areaNames(l, d.workoutTypes) || (l.routineId && d.routines[l.routineId]?.name) || '',
+        })),
+        ...LOG_CATEGORIES.flatMap((category) => autoDates(d.logs, category, today, d.settings.settings.autoFrom)
+          .map((date) => ({ date, category, status: AUTO_STATUS[category], source: 'Automatisch', note: '', detail: '' }))),
+      ].sort((a, b) => byDate(a, b) || a.category.localeCompare(b.category)).map((l) => {
+        const meta = LOG_META[l.category];
+        return [formatDate(l.date), meta.label, l.status === 'done' ? meta.doneLabel : meta.missedLabel, l.source, l.detail, l.note];
+      }),
     ],
   },
   {

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isISODate } from '../lib/dates';
 
 /** Datenmodell. Jeder Datensatz trägt eine ID und `updatedAt` (Grundlage für Zusammenführen und Synchronisation). */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const id = z.string().min(1).max(200);
 const instant = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'Zeitpunkt ungültig');
@@ -25,7 +25,7 @@ export const EXPENSE_CATEGORIES = ['fuel', 'food', 'lifestyle'] as const;
 const expenseCategory = z.enum(EXPENSE_CATEGORIES);
 export type ExpenseCategory = z.infer<typeof expenseCategory>;
 
-export const DASHBOARD_CARDS = ['gym', 'hip', 'neck', 'sugar', 'tasks', 'budget', 'calendar'] as const;
+export const DASHBOARD_CARDS = ['gym', 'hip', 'neck', 'sugar', 'tasks', 'budget'] as const;
 const cardId = z.enum(DASHBOARD_CARDS);
 export type DashboardCard = z.infer<typeof cardId>;
 
@@ -37,7 +37,10 @@ const reminder = z.object({ on: z.boolean(), time });
 const settings = z.object({
   ...base,
   userName: z.string().max(60),
-  dashboardOrder: z.array(cardId),
+  /** Karten früherer Versionen (`calendar`) werden beim Einlesen alter Sicherungen verworfen. */
+  dashboardOrder: z.preprocess((v) => (Array.isArray(v) ? v.filter((c) => c !== 'calendar') : v), z.array(cardId)),
+  /** Ab diesem Tag werden vergangene Tage ohne Eintrag automatisch gewertet. */
+  autoFrom: date.optional(),
   /** Geplante Ruhetage beim Training, Montag = 0 */
   gymRestWeekdays: z.array(z.number().int().min(0).max(6)),
   reminders: z.object({
@@ -45,26 +48,29 @@ const settings = z.object({
     taskOverview: reminder,
     tasks: z.object({ on: z.boolean(), minutesBefore: z.number().int().min(0).max(1440) }),
   }),
-  calendar: z.object({
-    /** null = alle Kalender anzeigen */
-    selectedIds: z.array(z.string()).nullable(),
-    showCalendarName: z.boolean(),
-  }),
 });
 
 /** Wochenziel, gültig ab `weekStart`; frühere Wochen behalten ihr damaliges Ziel. */
 const goal = z.object({ ...base, category: logCategory, weekStart: date, target: z.number().int().min(1).max(7) });
 
-/** Kein Datensatz = noch nicht erfasst. `missed` heißt beim Zucker-Log „Süßigkeiten gegessen“. */
-const log = z.object({
+/** Version 1 kannte beim Training nur einen Bereich (`workoutTypeId`). */
+export function upgradeLog(raw: unknown): unknown {
+  if (typeof raw !== 'object' || !raw || !('workoutTypeId' in raw)) return raw;
+  const { workoutTypeId, ...rest } = raw;
+  return { workoutTypeIds: workoutTypeId ? [workoutTypeId] : [], ...rest };
+}
+
+/** Nur eigene Eingaben. Tage ohne Datensatz wertet `dayStatus` automatisch. `missed` heißt beim Zucker-Log „Süßigkeiten gegessen“. */
+const log = z.preprocess(upgradeLog, z.object({
   ...base,
   category: logCategory,
   date,
   status: z.enum(['done', 'missed']),
-  workoutTypeId: id.nullable(),
+  /** Trainierte Bereiche beim Gym Workout */
+  workoutTypeIds: z.array(id),
   routineId: id.nullable(),
   note: text,
-});
+}));
 
 const workoutType = z.object({ ...base, name: z.string().min(1).max(60), order: z.number() });
 

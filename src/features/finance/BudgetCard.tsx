@@ -3,24 +3,37 @@ import { useState } from 'react';
 import { EXPENSE_ICON } from '../../components/icons';
 import { Bar, Card, DateInput, Euro, Field, MoneyInput, readMoney, Segmented } from '../../components/ui';
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from '../../data/schema';
-import { formatWeekRange, type ISODate } from '../../lib/dates';
-import { totalUsage, weekUsage, type BudgetUsage } from '../../lib/finance';
+import { formatBudgetWeek, formatMonth, monthOf, type ISODate } from '../../lib/dates';
+import { monthUsage, totalUsage, weekUsage, type BudgetUsage } from '../../lib/finance';
 import { formatEuro } from '../../lib/money';
 import { addExpense } from '../../state/actions';
 import { href, useToday } from '../../state/app';
 import { useFinance } from '../../state/store';
 import { CATEGORY_LABEL } from '../labels';
 
-export function UsageRow({ category, usage, label = CATEGORY_LABEL[category] }: { category: ExpenseCategory; usage: BudgetUsage; label?: string }) {
-  const I = EXPENSE_ICON[category];
+/** Wochenrichtwert in klein: was in dieser Woche noch drin ist oder schon darüber liegt. */
+const WeekGuide = ({ label, week }: { label: string; week: BudgetUsage }) => (
+  <p className="week-guide"><span>{label}</span>
+    {week.remaining < 0
+      ? <span><b className="danger">{formatEuro(-week.remaining)} über</b> {formatEuro(week.budget)}</span>
+      : <span>noch <b>{formatEuro(week.remaining)}</b> von {formatEuro(week.budget)}</span>}
+  </p>
+);
+
+/** Nur hier gibt es einen Richtwert pro Woche, Sprit und Lifestyle werden über den Monat geplant. */
+const WEEKLY: ExpenseCategory[] = ['food'];
+
+function UsageRow({ category, month, week }: { category: ExpenseCategory; month: BudgetUsage; week: BudgetUsage }) {
+  const I = EXPENSE_ICON[category], label = CATEGORY_LABEL[category];
   return (
     <div className="budget-row">
       <div className="row between">
         <span className="name"><I size={17} strokeWidth={1.9} aria-hidden="true" />{label}</span>
-        <span className="left"><Euro value={usage.remaining} /></span>
+        <span className="left"><Euro value={month.remaining} /></span>
       </div>
-      <Bar label={`${label}: Budgetverbrauch`} used={usage.spent} total={usage.budget} />
-      <div className="sub"><span>{formatEuro(usage.spent)} ausgegeben</span><span>Budget {formatEuro(usage.budget)}</span></div>
+      <Bar label={`${label}: Verbrauch im Monat`} used={month.spent} total={month.budget} />
+      <div className="sub"><span>{formatEuro(month.spent)} ausgegeben</span><span>Budget {formatEuro(month.budget)}</span></div>
+      {WEEKLY.includes(category) && <WeekGuide label="Diese Woche" week={week} />}
     </div>
   );
 }
@@ -55,14 +68,17 @@ export function ExpenseForm() {
   );
 }
 
+/** Monatsbudget groß, der Richtwert für die gewählte Woche klein darunter. */
 export function BudgetCard({ date }: { date: ISODate }) {
   const data = useFinance();
-  const rows = EXPENSE_CATEGORIES.map((category) => ({ category, usage: weekUsage(data, category, date) }));
-  const total = totalUsage(rows.map((r) => r.usage));
+  const month = monthOf(date);
+  const rows = EXPENSE_CATEGORIES.map((category) => ({ category, month: monthUsage(data, category, month), week: weekUsage(data, category, date) }));
+  const total = totalUsage(rows.map((r) => r.month)), week = totalUsage(rows.map((r) => r.week));
   return (
-    <Card icon={Wallet} title="Wochenbudget" href={href('finanzen', 'variabel')} meta={<span className="card-meta">{formatWeekRange(date).replace(/\.\d{4}$/, '.')}</span>}>
+    <Card icon={Wallet} title="Monatsbudget" href={href('finanzen', 'variabel')} meta={<span className="card-meta">{formatMonth(month)}</span>}>
       <p className="big"><Euro value={total.remaining} /></p>
-      <p className="muted small">{total.remaining < 0 ? 'über dem Wochenbudget' : 'verbleiben'} von {formatEuro(total.budget)}</p>
+      <p className="muted small">{total.remaining < 0 ? 'über dem Monatsbudget' : 'verbleiben'} von {formatEuro(total.budget)}</p>
+      <WeekGuide label={`Woche ${formatBudgetWeek(date).replace(/\d{4}$/, '')}`} week={week} />
       {data.budgets.length === 0 && <div className="notice" style={{ marginTop: 12 }}><span>Noch keine Budgets festgelegt. <a className="neon" href={href('finanzen', 'variabel')}>Budgets einstellen</a></span></div>}
       <div className="budget-rows">{rows.map((r) => <UsageRow key={r.category} {...r} />)}</div>
       <hr className="divider" />

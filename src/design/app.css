@@ -70,6 +70,12 @@ button:disabled { cursor: default; }
 .card-meta { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .card-meta b { color: var(--text); font-weight: 700; margin-right: 1px; }
 .card-meta.reached b { color: var(--neon); }
+@media (max-width: 360px) {
+  .card-head { gap: 6px; }
+  .card-head h2 { font-size: 14.5px; letter-spacing: -0.02em; }
+  .card-meta { font-size: 12px; }
+  .card-icon { width: 28px; height: 28px; }
+}
 .divider { height: 1px; background: var(--line); border: 0; margin: 14px 0; }
 
 /* ---------- Rahmen und Navigation ---------- */
@@ -239,7 +245,8 @@ select.input option { background: var(--surface); }
 .day .dot svg { opacity: 0; transform: scale(0.5); transition: transform 220ms var(--ease), opacity 120ms; }
 .day[aria-pressed='true'] .dot { background: var(--neon); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 2px 8px rgba(0, 0, 0, 0.4); }
 .day[aria-pressed='true'] .dot svg, .day.missed .dot svg { opacity: 1; transform: none; }
-.day.missed .dot { color: var(--muted); }
+.day.missed .dot { color: var(--danger); background: rgba(255, 85, 85, 0.14); box-shadow: inset 0 0 0 1.5px rgba(255, 85, 85, 0.55); }
+.day.rest .dot { color: var(--text); font-size: 13px; font-weight: 750; letter-spacing: 0.02em; }
 .day.today { color: var(--text); }
 .day.today .dot { outline: 1.5px solid rgba(245, 245, 245, 0.42); outline-offset: 3px; }
 .day:active:not(:disabled) .dot { transform: scale(0.9); }
@@ -287,12 +294,16 @@ tr.sum th { border-top: 1px solid var(--line); padding: 10px 0; font-size: 14px;
 tbody th { font-size: 14px; font-weight: 500; color: var(--text); border-top: 1px solid var(--line); padding: 10px 0; }
 
 /* ---------- Budgetkarte ---------- */
-.budget-rows { display: grid; gap: 14px; margin: 14px 0 16px; }
+.budget-rows { display: grid; gap: 20px; margin: 18px 0; }
 .budget-row { display: grid; gap: 7px; }
 .budget-row .name { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; min-width: 0; }
 .budget-row .name svg { flex: none; color: var(--muted); }
-.budget-row .left { font-weight: 700; white-space: nowrap; }
+.budget-row .left { font-size: 19px; font-weight: 750; letter-spacing: -0.02em; white-space: nowrap; }
 .budget-row .sub { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12.5px; }
+.week-guide { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; color: var(--muted); font-size: 12.5px; }
+.week-guide b { color: var(--text); font-weight: 650; }
+.week-guide b.danger { color: var(--danger); }
+.big + p + .week-guide { margin-top: 10px; }
 
 /* ---------- Dialog ---------- */
 .sheet {
@@ -318,11 +329,6 @@ tbody th { font-size: 14px; font-weight: 500; color: var(--text); border-top: 1p
 @media (min-width: 1000px) { .toasts { bottom: 24px; padding-left: var(--side-w); } }
 
 /* ---------- Termine, Übungen ---------- */
-.event { display: grid; grid-template-columns: 68px 3px minmax(0, 1fr); gap: 12px; padding: 9px 0; }
-.event time { font-size: 13.5px; font-weight: 650; line-height: 1.4; }
-.event time small { display: block; color: var(--muted); font-weight: 500; }
-.event > i { border-radius: 2px; background: var(--muted); }
-.event p { font-weight: 600; line-height: 1.35; }
 .thumb { flex: none; width: 56px; height: 56px; border-radius: var(--radius-m); object-fit: cover; background: var(--surface-2); display: grid; place-items: center; color: var(--muted); }
 .photo { width: 100%; max-height: 240px; object-fit: contain; border-radius: var(--radius-m); background: var(--surface-2); display: block; }
 .boot { min-height: 100dvh; display: grid; place-items: center; padding: 24px; text-align: center; }

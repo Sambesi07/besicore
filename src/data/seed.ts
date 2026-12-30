@@ -2,7 +2,7 @@ import { z } from 'zod';
 import privateSeed from 'virtual:seed';
 import { berlinToInstant, monthEnd, monthOf, monthStart, type ISODate } from '../lib/dates';
 import { eurosToCents } from '../lib/money';
-import { emptyData, EXPENSE_CATEGORIES, type Data, type FixedItem } from './schema';
+import { emptyData, EXPENSE_CATEGORIES, type Data, type FixedItem, type WorkoutType } from './schema';
 
 /** Startdaten zählen als „sehr alt“, damit eigene Änderungen beim Zusammenführen immer gewinnen. */
 export const SEED_TIME = '2000-01-01T00:00:00.000Z';
@@ -56,23 +56,28 @@ export function financeSeed(seed: SeedFile, todayIs: ISODate): Pick<Data, 'fixed
   return out;
 }
 
+export const seedTypeId = (name: string) => `seed-type-${slug(name)}`;
+/** Vorgegebene Bereiche beim Gym Workout */
+export const gymAreas = (): WorkoutType[] =>
+  ['Bizeps', 'Trizeps', 'Rücken', 'Bauch', 'Beine', 'Ausdauer', 'Hyrox'].map((name, order) => ({ id: seedTypeId(name), updatedAt: SEED_TIME, name, order }));
+
+/** Name in der Begrüßung, bis in den Einstellungen ein anderer eingetragen wird. */
+export const defaultName = (seed: SeedFile | null = bundledSeed()) => seed?.userName ?? 'Sambesi';
+
 export function initialData(todayIs: ISODate, seed: SeedFile | null = bundledSeed()): Data {
   const data = emptyData();
   const off = (time: string) => ({ on: false, time });
   data.settings.settings = {
-    id: 'settings', updatedAt: SEED_TIME, userName: seed?.userName ?? '',
-    dashboardOrder: ['gym', 'hip', 'neck', 'sugar', 'tasks', 'budget', 'calendar'],
+    id: 'settings', updatedAt: SEED_TIME, userName: defaultName(seed),
+    dashboardOrder: ['gym', 'hip', 'neck', 'sugar', 'tasks', 'budget'],
+    autoFrom: todayIs,
     gymRestWeekdays: [],
     reminders: {
       gym: off('18:00'), hip: off('20:00'), neck: off('20:15'), sugar: off('21:00'),
       taskOverview: off('08:00'), tasks: { on: false, minutesBefore: 15 },
     },
-    calendar: { selectedIds: null, showCalendarName: true },
   };
-  ['Push', 'Pull', 'Beine', 'Ganzkörper'].forEach((name, order) => {
-    const id = `seed-type-${slug(name)}`;
-    data.workoutTypes[id] = { id, updatedAt: SEED_TIME, name, order };
-  });
+  for (const t of gymAreas()) data.workoutTypes[t.id] = t;
   return seed ? { ...data, ...financeSeed(seed, todayIs) } : data;
 }
 

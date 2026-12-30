@@ -1,9 +1,0 @@
-{
-  "name": "besicore-calendar",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Lesender EventKit-Zugriff für BesiCore",
-  "files": ["ios/Sources", "Package.swift"],
-  "capacitor": { "ios": { "src": "ios" } },
-  "peerDependencies": { "@capacitor/core": ">=9.0.0" }
-}

@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowUp, Bell, CalendarDays, Download, FileSpreadsheet, LayoutDashboard, RefreshCw, Save, Target, Upload, UserRound, Wallet } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bell, Download, FileSpreadsheet, LayoutDashboard, RefreshCw, Save, Target, Upload, UserRound, Wallet } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent, type ReactNode } from 'react';
 import { CARD_META } from '../../components/icons';
-import { Card, CheckRow, Field, NumberStepper, Segmented, Sheet, Switch, TimeInput } from '../../components/ui';
+import { Card, Field, NumberStepper, Segmented, Sheet, Switch, TimeInput } from '../../components/ui';
 import { BackupError, createBackup, parseBackup, type Backup } from '../../data/backup';
 import { CSV_EXPORTS, toCSV } from '../../data/csv';
 import { EXPENSE_CATEGORIES, LOG_CATEGORIES, type ExpenseCategory, type Settings } from '../../data/schema';
@@ -9,7 +9,6 @@ import { formatInstant, monthOf } from '../../lib/dates';
 import { monthBudget } from '../../lib/finance';
 import { goalFor } from '../../lib/logs';
 import { formatEuro } from '../../lib/money';
-import { openCalendarSettings, useCalendarAccess, useCalendars } from '../../native/calendar';
 import { saveFile } from '../../native/files';
 import { isNative } from '../../native/platform';
 import { notifyPermission, type NotifyPermission } from '../../native/reminders';
@@ -27,7 +26,7 @@ export function SettingsPage() {
     <>
       <div className="page-head"><h1>Einstellungen</h1></div>
       <div className="columns two">
-        <div><Profile /><Goals /><Order /><CalendarSettings /></div>
+        <div><Profile /><Goals /><Order /></div>
         <div><Reminders /><Finance /><Backups /><CsvExport /><SyncInfo /></div>
       </div>
     </>
@@ -79,32 +78,6 @@ function Order() {
           );
         })}
       </ol>
-    </Card>
-  );
-}
-
-function CalendarSettings() {
-  const { calendar } = useSettings();
-  const { permission, ask, version } = useCalendarAccess();
-  const list = useCalendars(permission === 'granted', version);
-  const isOn = (id: string) => !calendar.selectedIds || calendar.selectedIds.includes(id);
-  const toggle = (id: string, on: boolean) => {
-    const ids = list.map((c) => c.id).filter((x) => (x === id ? on : isOn(x)));
-    update({ calendar: { ...calendar, selectedIds: ids.length === list.length ? null : ids } });
-  };
-  return (
-    <Card title="iPhone-Kalender" icon={CalendarDays}>
-      {permission === 'unsupported' && <p className="muted">Die Kalenderauswahl gibt es nur in der iPhone-App. Ein Browser hat keinen Zugriff auf den iPhone-Kalender.</p>}
-      {permission === 'prompt' && <button type="button" className="btn primary block" onClick={() => void ask()}>Kalenderzugriff erlauben</button>}
-      {permission === 'denied' && <div className="stack"><p className="muted">Der Zugriff ist ausgeschaltet. Aktiviere ihn in den iPhone-Einstellungen unter BesiCore, Kalender.</p><button type="button" className="btn" onClick={() => void openCalendarSettings()}>iPhone-Einstellungen öffnen</button></div>}
-      {permission === 'granted' && list.map((c) => (
-        <CheckRow key={c.id} on={isOn(c.id)} onChange={(on) => toggle(c.id, on)}>
-          <span className="row"><i style={{ width: 10, height: 10, borderRadius: 5, background: c.color, flex: 'none' }} /><span className="break">{c.title}</span></span><small className="muted">{c.source}</small>
-        </CheckRow>
-      ))}
-      {permission === 'granted' && (
-        <div className="row between" style={{ marginTop: 12 }}><span>Kalendername anzeigen</span><Switch label="Kalendername anzeigen" on={calendar.showCalendarName} onChange={(showCalendarName) => update({ calendar: { ...calendar, showCalendarName } })} /></div>
-      )}
     </Card>
   );
 }

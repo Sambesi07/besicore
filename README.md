@@ -2,7 +2,7 @@
 
 Your Life. Your Control. App: <https://sambesi07.github.io/besicore/>
 
-Persönlicher Life-Organizer für Training, Mobility, Zucker-Log, Aufgaben, Kalender und Finanzen.
+Persönlicher Life-Organizer für Training, Mobility, Zucker-Log, Aufgaben und Finanzen.
 
 React, TypeScript, Capacitor. Alle Daten bleiben auf dem Gerät, es gibt keinen Server und kein Tracking.
 
@@ -29,7 +29,7 @@ Danach <http://localhost:5173> öffnen. Liegt `src/data/private/seed.json` auf d
 
 ## Auf dem iPhone
 
-Als Web-App: [docs/Web-App.md](docs/Web-App.md). Als native App: [docs/iOS.md](docs/iOS.md). Den iPhone-Kalender gibt es nur in der nativen App, ein Browser hat darauf keinen Zugriff.
+Als Web-App: [docs/Web-App.md](docs/Web-App.md). Als native App: [docs/iOS.md](docs/iOS.md).
 
 ## Private Daten
 
@@ -49,13 +49,16 @@ Als Web-App: [docs/Web-App.md](docs/Web-App.md). Als native App: [docs/iOS.md](d
 | `src/data/schema.ts` | Datenmodell mit Prüfung aller Felder |
 | `src/data/storage.ts` | Austauschbare Speicherschicht (IndexedDB) |
 | `src/data/backup.ts` | Sicherung und Zusammenführen zweier Datenstände |
-| `src/native` | Kalender, Mitteilungen, Dateien, Zweitkopie auf dem iPhone |
-| `plugins/besicore-calendar` | Eigenes, nur lesendes EventKit-Plugin (Swift) |
+| `src/native` | Mitteilungen, Dateien, Zweitkopie auf dem iPhone |
+
+## Automatische Tageswertung
+
+Ein vergangener Tag ohne Eintrag zählt bei Hüfte und Schulter & Nacken als „Nicht gemacht“ (rotes X), beim Training als Restday (RD) und beim Zucker-Log als süßigkeitenfrei (Haken). Das wird berechnet und nicht gespeichert (`dayStatus` in `src/lib/logs.ts`), eigene Einträge haben immer Vorrang. Gewertet wird ab `autoFrom`, dem Tag der ersten Nutzung.
 
 ## Rechenregeln
 
 - **Tagesbudget:** `floor(Budget × Tag / Tage) − floor(Budget × (Tag − 1) / Tage)`. Die Summe ergibt immer exakt das Monatsbudget.
-- **Wochenbudget:** Summe der sieben Tagesbudgets, bei Monatswechsel aus beiden Monaten.
+- **Wochenbudget:** Summe der Tagesbudgets von Montag bis Sonntag. Am Monatsende wird die Woche geteilt, ab dem 1. gilt das neue Monatsbudget. Rest oder Überzug wird nicht übertragen. Alle Abschnitte eines Monats ergeben genau das Monatsbudget.
 - **Kontostand:** zuletzt bestätigter Stand plus Buchungen danach. Eine Buchung gilt als enthalten, wenn sie vor dem Tag des Stands liegt oder am selben Tag vorher erfasst wurde. In jeder Buchung lässt sich das ändern.
 - **Offene Zahlungen:** bleiben eingeplant, bis sie bestätigt sind, auch aus Vormonaten. Monate vor dem ersten bestätigten Kontostand zählen nicht.
 - **Prognose:** Kontostand plus offene Einnahmen minus offene fixe Ausgaben minus Restbudgets (je Kategorie mindestens 0 €), danach zwölf Monate aufeinander aufbauend.

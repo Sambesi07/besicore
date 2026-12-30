@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { EXPENSE_ICON } from '../../components/icons';
 import { Bar, Card, Euro, Field, MoneyInput, moneyText, MonthStepper, readMoney, Sheet, Tile } from '../../components/ui';
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from '../../data/schema';
-import { addDays, addMonths, formatMonth, formatWeekRange, isoWeek, monthEnd, monthOf, monthStart, weekStart, type MonthKey } from '../../lib/dates';
+import { addDays, addMonths, formatMonth, budgetWeek, formatBudgetWeek, isoWeek, monthEnd, monthOf, monthStart, weekStart, type MonthKey } from '../../lib/dates';
 import { monthBudget, monthUsage, totalUsage, weekUsage } from '../../lib/finance';
 import { formatEuro } from '../../lib/money';
 import { setBudget } from '../../state/actions';
@@ -21,7 +21,7 @@ export function VariableSection() {
   const [edit, setEdit] = useState<ExpenseCategory | null>(null);
   const total = totalUsage(EXPENSE_CATEGORIES.map((c) => monthUsage(data, c, month)));
   const weeks: string[] = [];
-  for (let d = weekStart(monthStart(month)); d <= monthEnd(month); d = addDays(d, 7)) weeks.push(d);
+  for (let d = weekStart(monthStart(month)); d <= monthEnd(month); d = addDays(d, 7)) weeks.push(d < monthStart(month) ? monthStart(month) : d);
 
   return (
     <div className="columns two">
@@ -60,14 +60,14 @@ export function VariableSection() {
                 const u = totalUsage(EXPENSE_CATEGORIES.map((c) => weekUsage(data, c, d)));
                 return (
                   <tr key={d}>
-                    <th scope="row"><span className={d === weekStart(today) ? 'neon' : ''}>KW {isoWeek(d).week}</span><small className="muted" style={{ display: 'block' }}>{formatWeekRange(d)}</small></th>
+                    <th scope="row"><span className={d === budgetWeek(today)[0] ? 'neon' : ''}>KW {isoWeek(d).week}</span><small className="muted" style={{ display: 'block' }}>{formatBudgetWeek(d)}</small></th>
                     <td><Euro value={u.budget} /></td><td><Euro value={u.remaining} /></td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          <p className="muted small" style={{ marginTop: 10 }}>Wochen über einen Monatswechsel enthalten die Tagesbudgets beider Monate. Reste werden nicht auf die nächste Woche übertragen, bleiben aber im Monatsbudget.</p>
+          <p className="muted small" style={{ marginTop: 10 }}>Am Monatsende endet die Woche, und ab dem 1. gilt das neue Monatsbudget. Reste werden nicht auf die nächste Woche übertragen, bleiben aber im Monatsbudget.</p>
         </Card>
       </div>
       {edit && <BudgetSheet category={edit} onClose={() => setEdit(null)} />}

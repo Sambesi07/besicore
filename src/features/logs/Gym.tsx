@@ -17,10 +17,10 @@ export function WorkoutTypes({ history }: { history: Log[] }) {
     setName('');
   };
   return (
-    <Card title="Trainingsarten">
+    <Card title="Bereiche">
       <ul className="list">
         {types.map((t) => {
-          const n = history.filter((l) => l.workoutTypeId === t.id && l.status === 'done').length;
+          const n = history.filter((l) => l.workoutTypeIds.includes(t.id) && l.status === 'done').length;
           return (
             <li key={t.id}>
               <span className="grow break">{t.name}</span>
@@ -31,8 +31,8 @@ export function WorkoutTypes({ history }: { history: Log[] }) {
         })}
       </ul>
       <form className="row" onSubmit={add} style={{ marginTop: 8 }}>
-        <input className="input" aria-label="Neue Trainingsart" placeholder="Neue Trainingsart" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="btn" aria-label="Trainingsart hinzufügen"><Plus size={18} /></button>
+        <input className="input" aria-label="Neuer Bereich" placeholder="Neuer Bereich" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn" aria-label="Bereich hinzufügen"><Plus size={18} /></button>
       </form>
       {edit && <TypeSheet type={edit} onClose={() => setEdit(null)} />}
     </Card>
@@ -48,11 +48,11 @@ function TypeSheet({ type, onClose }: { type: WorkoutType; onClose: () => void }
   };
   const del = () => {
     commit(remove('workoutTypes', type.id));
-    toast('Trainingsart gelöscht. Trainingstage bleiben erhalten.', { undo: () => commit(put('workoutTypes', type)) });
+    toast('Bereich gelöscht. Trainingstage bleiben erhalten.', { undo: () => commit(put('workoutTypes', type)) });
     onClose();
   };
   return (
-    <Sheet title="Trainingsart bearbeiten" onClose={onClose} onSubmit={save} footer={<>
+    <Sheet title="Bereich bearbeiten" onClose={onClose} onSubmit={save} footer={<>
       <button type="button" className="btn danger" onClick={del}><Trash2 size={17} />Löschen</button>
       <button className="btn primary" disabled={!name.trim()}>Speichern</button>
     </>}>

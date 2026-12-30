@@ -5,7 +5,7 @@ import type { Balance, Budget, Expense, ExpenseCategory, FixedItem, Payment } fr
 import { EXPENSE_CATEGORIES } from '../data/schema';
 import type { Cents } from './money';
 import {
-  addMonths, berlinParts, clampedDay, daysInMonth, monthEnd, monthOf, monthStart, weekDays,
+  addMonths, berlinParts, budgetWeek, clampedDay, daysInMonth, monthEnd, monthOf, monthStart,
   type ISODate, type MonthKey,
 } from './dates';
 
@@ -43,9 +43,9 @@ export function dayBudget(budgets: Budget[], category: ExpenseCategory, date: IS
   return dailyShare(monthBudget(budgets, category, month), +date.slice(8, 10), daysInMonth(month));
 }
 
-/** Wochenbudget (Mo–So); bei einem Monatswechsel zählen die Tagesanteile beider Monate. */
+/** Wochenbudget (Mo–So). Am Monatsende endet die Woche, der neue Monat beginnt mit einem eigenen Abschnitt. */
 export const weekBudget = (budgets: Budget[], category: ExpenseCategory, date: ISODate): Cents =>
-  sum(weekDays(date).map((d) => dayBudget(budgets, category, d)));
+  sum(budgetWeek(date).map((d) => dayBudget(budgets, category, d)));
 
 export function spent(expenses: Expense[], category: ExpenseCategory | null, from: ISODate, to: ISODate): Cents {
   return sum(expenses.filter((e) => (!category || e.category === category) && e.date >= from && e.date <= to).map((e) => e.amount));
@@ -55,8 +55,8 @@ export interface BudgetUsage { budget: Cents; spent: Cents; remaining: Cents }
 const usage = (budget: Cents, used: Cents): BudgetUsage => ({ budget, spent: used, remaining: budget - used });
 
 export function weekUsage(d: Pick<FinanceData, 'budgets' | 'expenses'>, category: ExpenseCategory, date: ISODate): BudgetUsage {
-  const days = weekDays(date);
-  return usage(weekBudget(d.budgets, category, date), spent(d.expenses, category, days[0], days[6]));
+  const days = budgetWeek(date);
+  return usage(weekBudget(d.budgets, category, date), spent(d.expenses, category, days[0], days.at(-1)!));
 }
 export function monthUsage(d: Pick<FinanceData, 'budgets' | 'expenses'>, category: ExpenseCategory, month: MonthKey): BudgetUsage {
   return usage(monthBudget(d.budgets, category, month), spent(d.expenses, category, monthStart(month), monthEnd(month)));

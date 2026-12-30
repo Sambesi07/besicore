@@ -7,8 +7,8 @@ if (existsSync(SEED)) {
   const seed = JSON.parse(readFileSync(SEED, 'utf8'));
   const cents = (n) => String(Math.round(n * 100));
   const items = [...seed.income, ...seed.expenses];
-  // Bezeichnungen, Name und Kontostand. Kurze Allerweltswörter wären keine aussagekräftigen Treffer.
-  const secrets = [seed.userName, ...items.map((i) => i.name).filter((n) => n.length > 4 && n !== 'Miete'), ...items.map((i) => i.note), String(seed.balance?.amount), cents(seed.balance?.amount ?? 0)]
+  // Bezeichnungen und Kontostand. Kurze Allerweltswörter wären keine aussagekräftigen Treffer.
+  const secrets = [...items.map((i) => i.name).filter((n) => n.length > 4 && n !== 'Miete'), ...items.map((i) => i.note), String(seed.balance?.amount), cents(seed.balance?.amount ?? 0)]
     .filter(Boolean);
   const found = readdirSync('dist', { recursive: true, withFileTypes: true })
     .filter((f) => f.isFile() && /\.(js|html|css|json|webmanifest|map|txt)$/.test(f.name))

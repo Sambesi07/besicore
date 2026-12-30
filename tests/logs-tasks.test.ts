@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Goal, Task, TaskRule } from '../src/data/schema';
-import { countInWeek, countWithPrefix, goalFor, streaks } from '../src/lib/logs';
+import type { Goal, Log, LogCategory, Task, TaskRule } from '../src/data/schema';
+import { autoDates, countInWeek, countWithPrefix, dayStatus, doneDates, goalFor, streaks } from '../src/lib/logs';
 import { occurrenceTask, overdueTasks, ruleOccursOn, tasksOn, transferable } from '../src/lib/tasks';
 
 const T = '2027-01-01T00:00:00.000Z';
@@ -31,6 +31,32 @@ describe('Wochen-Logs', () => {
     expect(goalFor(goals, 'gym', '2027-01-12')).toBe(5);
     expect(goalFor(goals, 'gym', '2026-01-12')).toBe(3);
     expect(goalFor([], 'gym', '2026-01-12')).toBe(4);
+  });
+});
+
+describe('Automatische Tageswertung', () => {
+  const log = (category: LogCategory, date: string, status: Log['status']): Record<string, Log> =>
+    ({ [`${category}:${date}`]: { id: `${category}:${date}`, updatedAt: T, category, date, status, workoutTypeIds: [], routineId: null, note: '' } });
+  const from = '2026-12-30', now = '2027-01-02';
+  it('wertet vergangene Tage ohne Eintrag je Bereich', () => {
+    const at = (c: LogCategory) => dayStatus({}, c, '2027-01-01', now, from);
+    expect([at('hip'), at('neck'), at('gym'), at('sugar')]).toEqual(['missed', 'missed', 'rest', 'done']);
+  });
+  it('lässt heute, die Zukunft und Tage vor der ersten Nutzung offen', () => {
+    for (const d of ['2026-12-29', now, '2027-01-03']) expect(dayStatus({}, 'sugar', d, now, from)).toBeUndefined();
+    expect(dayStatus({}, 'sugar', '2027-01-01', now, undefined)).toBeUndefined();
+  });
+  it('gibt eigenen Einträgen Vorrang', () => {
+    expect(dayStatus(log('sugar', '2027-01-01', 'missed'), 'sugar', '2027-01-01', now, from)).toBe('missed');
+    expect(dayStatus(log('hip', '2027-01-01', 'done'), 'hip', '2027-01-01', now, from)).toBe('done');
+    expect(dayStatus(log('sugar', now, 'missed'), 'sugar', now, now, from)).toBe('missed');
+  });
+  it('zählt automatische Haken nur beim Zucker', () => {
+    const logs = { ...log('sugar', '2026-12-31', 'missed'), ...log('hip', '2026-12-31', 'done') };
+    expect([...doneDates(logs, 'sugar', now, from)]).toEqual(['2026-12-30', '2027-01-01']);
+    expect([...doneDates(logs, 'hip', now, from)]).toEqual(['2026-12-31']);
+    expect(autoDates(logs, 'hip', now, from)).toEqual(['2026-12-30', '2027-01-01']);
+    expect(streaks(doneDates(logs, 'sugar', now, from), now)).toEqual({ current: 1, longest: 1 });
   });
 });
 

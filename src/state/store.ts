@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { mergeData } from '../data/backup';
 import { emptyData, type CollectionName, type Data, type RecordOf, type Settings } from '../data/schema';
 import { initialData } from '../data/seed';
+import { upgradeData } from '../data/upgrade';
 import { IndexedDbStorage, type Op, type Storage } from '../data/storage';
 import type { FinanceData } from '../lib/finance';
 import { today } from '../lib/dates';
@@ -40,8 +41,13 @@ export function init(): Promise<void> {
         data = (await readMirror()) ?? initialData(today());
         await storage.replaceAll(data);
       }
+      const upgraded = upgradeData(data, today());
+      if (upgraded !== data) {
+        data = upgraded;
+        await storage.replaceAll(data);
+      }
       useStore.setState({ status: 'ready', data });
-      channel?.addEventListener('message', () => void storage.load().then((d) => useStore.setState({ data: d })));
+      channel?.addEventListener('message', () => void storage.load().then((d) => useStore.setState({ data: upgradeData(d, today()) })));
       void navigator.storage?.persist?.();
     } catch (e) {
       console.error(e);
@@ -86,7 +92,8 @@ export function commit(...changes: Change[]) {
 }
 
 export function restore(incoming: Data, mode: 'replace' | 'merge') {
-  const data = mode === 'merge' ? mergeData(useStore.getState().data, incoming) : incoming;
+  const local = useStore.getState().data;
+  const data = upgradeData(mode === 'merge' ? mergeData(local, incoming) : incoming, local.settings.settings?.autoFrom ?? today());
   useStore.setState({ data });
   persist(() => storage.replaceAll(data));
 }

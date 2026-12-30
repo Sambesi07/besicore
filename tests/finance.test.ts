@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as f from '../src/lib/finance';
 import { parseEuro, centsToInput, formatEuro } from '../src/lib/money';
-import { addDays, daysInMonth, monthDays, weekDays } from '../src/lib/dates';
+import { addDays, budgetWeek, daysInMonth, formatBudgetWeek, monthDays, weekDays } from '../src/lib/dates';
 import { balance, budget, expense, fin, item, pay } from './helpers';
 
 describe('Beträge', () => {
@@ -31,11 +31,23 @@ describe('Tages- und Wochenbudgets', () => {
       }
     }
   });
-  it('mischt bei Monatswechsel die Tagesbudgets beider Monate', () => {
+  it('teilt die Woche am Monatswechsel', () => {
     // 28.–31.12. mit 31,00 € (1 €/Tag), 1.–3.1. mit 62,00 € (2 €/Tag)
     const b = [budget('fuel', '2026-12', 3100), budget('fuel', '2027-01', 6200)];
-    expect(f.weekBudget(b, 'fuel', '2026-12-30')).toBe(4 * 100 + 3 * 200);
-    expect(f.weekBudget(b, 'fuel', '2027-01-02')).toBe(1000);
+    expect(f.weekBudget(b, 'fuel', '2026-12-30')).toBe(4 * 100);
+    expect(f.weekBudget(b, 'fuel', '2027-01-02')).toBe(3 * 200);
+    const d = { budgets: b, expenses: [expense('2026-12-31', 900), expense('2027-01-01', 50)] };
+    expect(f.weekUsage(d, 'fuel', '2026-12-28')).toEqual({ budget: 400, spent: 900, remaining: -500 });
+    expect(f.weekUsage(d, 'fuel', '2027-01-03')).toEqual({ budget: 600, spent: 50, remaining: 550 });
+    expect(['2026-12-30', '2027-01-01', '2027-01-04', '2027-05-01'].map(formatBudgetWeek)).toEqual(['28.12. – 31.12.2026', '01.01. – 03.01.2027', '04.01. – 10.01.2027', '01.05. – 02.05.2027']);
+    expect(formatBudgetWeek('2027-08-01')).toBe('01.08.2027');
+  });
+  it('ergibt über alle Abschnitte eines Monats genau das Monatsbudget', () => {
+    const b = [budget('fuel', '2026-01', 12345)];
+    for (const month of ['2026-12', '2027-01', '2027-02', '2027-08', '2028-02']) {
+      const starts = new Set(monthDays(month).map((d) => budgetWeek(d)[0]));
+      expect([...starts].reduce((s, d) => s + f.weekBudget(b, 'fuel', d), 0), month).toBe(12345);
+    }
   });
   it('summiert alle Wochen eines Jahres lückenlos auf zwölf Monatsbudgets', () => {
     const b = [budget('fuel', '2025-01', 12000)];

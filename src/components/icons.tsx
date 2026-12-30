@@ -1,5 +1,5 @@
 import {
-  CalendarDays, CandyOff, Dumbbell, Fuel, LayoutDashboard, ListTodo, Settings, ShoppingBag, Utensils, Wallet, type LucideProps,
+  CandyOff, Dumbbell, Fuel, LayoutDashboard, ListTodo, Settings, ShoppingBag, Utensils, Wallet, type LucideProps,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { DashboardCard, ExpenseCategory, LogCategory } from '../data/schema';
@@ -57,8 +57,7 @@ export const CARD_META: Record<DashboardCard, { label: string; icon: Icon }> = {
   neck: { label: 'Schulter & Nacken Mobility', icon: NeckIcon },
   sugar: { label: 'Zucker Log', icon: CandyOff },
   tasks: { label: 'To-do-Liste', icon: ListTodo },
-  budget: { label: 'Wochenbudget', icon: Wallet },
-  calendar: { label: 'Kalendertermine', icon: CalendarDays },
+  budget: { label: 'Monatsbudget', icon: Wallet },
 };
 
 /** Sechseck mit stilisiertem B */

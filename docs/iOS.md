@@ -32,14 +32,12 @@ Apple erlaubt den Bau von iPhone-Apps nur mit Xcode auf macOS. Auf einem Windows
 
 ## Als Web-App auf dem Startbildschirm
 
-Der Weg ohne Xcode, dafür ohne iPhone-Kalender: siehe [Web-App.md](Web-App.md).
+Der Weg ohne Xcode: siehe [Web-App.md](Web-App.md).
 
 ## Berechtigungen
 
 | Schlüssel in `Info.plist` | Wofür |
 |---|---|
-| `NSCalendarsFullAccessUsageDescription` | Termine lesen ab iOS 17. Apple bietet kein reines Leserecht, das Plugin enthält aber keine Schreibfunktion |
-| `NSCalendarsUsageDescription` | Dasselbe für iOS 16 |
 | `NSCameraUsageDescription` | Übungsfotos direkt aufnehmen |
 
 Mitteilungen fragt die App erst ab, wenn die erste Erinnerung eingeschaltet wird. Die Auswahl vorhandener Fotos braucht keine Berechtigung.
@@ -48,9 +46,6 @@ Mitteilungen fragt die App erst ab, wenn die erste Erinnerung eingeschaltet wird
 
 Diese Punkte lassen sich nur auf einem echten iPhone testen:
 
-- [ ] Kalenderzugriff erlauben, Termine von heute vergleichen, ganztägige und mehrtägige Termine
-- [ ] Zugriff in den iPhone-Einstellungen entziehen, der Hinweis erscheint
-- [ ] Termin im Kalender ändern, zu BesiCore zurückkehren, die Änderung ist da
 - [ ] Erinnerung bei geschlossener App
 - [ ] Sicherung über „In Dateien sichern“ speichern und wieder einlesen
 - [ ] App beenden und neu starten, alle Daten sind da

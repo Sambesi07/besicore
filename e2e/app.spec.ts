@@ -21,7 +21,7 @@ test.use({ viewport: iphone });
 
 test('Wochen-Logs: abhaken, zählen, speichern, wieder entfernen', async ({ page }) => {
   await open(page);
-  for (const [name, unit] of [['Gym Workout', '4 Einheiten'], ['Hüftmobility', '7 Tage'], ['Schulter & Nacken Mobility', '7 Tage'], ['Zucker Log', '7 Tage']]) {
+  for (const [name, unit] of [['Gym Workout', '4 Einheiten'], ['Hüftmobility', '7 Tage'], ['Schulter & Nacken Mobility', '7 Tage']]) {
     await day(page, name, 'Montag').click();
     await day(page, name, 'Donnerstag').click();
     await expect(card(page, name)).toContainText(`2 / ${unit}`);
@@ -40,10 +40,16 @@ test('Alle sieben Tage und Karten passen auf das kleinste iPhone', async ({ page
   await page.setViewportSize({ width: 320, height: 568 });
   await open(page);
   await expect(page.locator('.week')).toHaveCount(4);
-  await expect(page.locator('main section.glass')).toHaveCount(7);
+  await expect(page.locator('main section.glass')).toHaveCount(6);
   const boxes = await page.locator('.day').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [r.left, r.right, r.width]));
   expect(boxes).toHaveLength(28);
   for (const [l, r, w] of boxes) { expect(l).toBeGreaterThanOrEqual(0); expect(r).toBeLessThanOrEqual(320); expect(w).toBeGreaterThanOrEqual(34); }
+  // Kein Kartentitel ragt in die Kennzahl daneben
+  for (const p of ['dashboard', 'gym', 'huefte', 'nacken', 'zucker', 'todo', 'finanzen/uebersicht', 'finanzen/kontostand', 'einstellungen']) {
+    await go(page, p);
+    await page.waitForTimeout(100);
+    expect(await page.locator('main .card-head h2').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent)), p).toEqual([]);
+  }
 });
 
 test('Wochenwechsel passiert von selbst, alte Woche bleibt bearbeitbar', async ({ page }) => {
@@ -71,29 +77,89 @@ test('Wochenziel ändern lässt frühere Wochen unverändert', async ({ page }) 
   await expect(card(page, 'Wochenübersicht')).toContainText('0 / 3');
 });
 
-test('Gym: Trainingsart eintragen und eigene Art anlegen', async ({ page }) => {
+test('Gym: mehrere Bereiche eintragen und eigenen anlegen', async ({ page }) => {
   await open(page, 'gym');
-  await page.getByLabel('Neue Trainingsart').fill('Hyrox');
-  await page.getByRole('button', { name: 'Trainingsart hinzufügen' }).click();
+  await expect(card(page, 'Bereiche').locator('li .grow')).toHaveText(['Bizeps', 'Trizeps', 'Rücken', 'Bauch', 'Beine', 'Ausdauer', 'Hyrox']);
+  await page.getByLabel('Neuer Bereich').fill('Schultern');
+  await page.getByRole('button', { name: 'Bereich hinzufügen' }).click();
   await page.getByRole('button', { name: 'Eintragen' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Hyrox' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Schultern' })).toBeVisible();
+  const area = (name: string) => page.getByRole('dialog').getByRole('button', { name });
+  for (const n of ['Hyrox', 'Rücken', 'Bizeps']) await area(n).click();
   await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(card(page, 'Trainingshistorie')).toContainText('Hyrox');
-  await expect(card(page, 'Trainingsarten')).toContainText('1 Einheit');
+  await expect(card(page, 'Trainingshistorie')).toContainText('Bizeps, Rücken, Hyrox');
+  await expect(card(page, 'Wochenübersicht')).toContainText('1 / 4');
+  await expect(card(page, 'Bereiche').getByText('1 Einheit', { exact: true })).toHaveCount(3);
+  // Nach dem Neuladen einen Bereich wieder abwählen
+  await settle(page);
+  await page.reload();
+  await card(page, 'Trainingshistorie').getByRole('button').click();
+  for (const n of ['Hyrox', 'Rücken', 'Bizeps']) await expect(area(n)).toHaveAttribute('aria-pressed', 'true');
+  await expect(area('Beine')).toHaveAttribute('aria-pressed', 'false');
+  await area('Rücken').click();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card(page, 'Trainingshistorie')).toContainText('Bizeps, Hyrox');
 });
 
-test('Zucker: drei Zustände, Serien, einheitliche Dashboard-Karte', async ({ page }) => {
-  await open(page, 'zucker');
-  for (const d of ['Montag', 'Dienstag', 'Mittwoch']) await day(page, 'Zucker Log', d).click();
-  await expect(page.locator('.tile', { hasText: 'Aktuelle Serie' })).toContainText('3 Tage');
+test('Automatische Wertung am Tagesende: X, RD und Haken', async ({ page }) => {
+  await open(page, 'dashboard', '2027-01-12T22:59:00Z'); // Dienstag 23:59
+  const all = ['Gym Workout', 'Hüftmobility', 'Schulter & Nacken Mobility', 'Zucker Log'];
+  for (const n of all) await expect(day(page, n, 'Dienstag')).toHaveAccessibleName(/2027$/); // heute noch offen
+  await page.clock.runFor(90_000);
+  await expect(page.locator('.page-head')).toContainText('Mittwoch, 13. Januar 2027');
+  await expect(day(page, 'Gym Workout', 'Dienstag').locator('.dot')).toHaveText('RD');
+  for (const n of ['Hüftmobility', 'Schulter & Nacken Mobility']) {
+    await expect(day(page, n, 'Dienstag')).toHaveAccessibleName(/Nicht gemacht$/);
+    await expect(day(page, n, 'Dienstag').locator('.dot')).toHaveCSS('color', 'rgb(255, 85, 85)');
+    await expect(card(page, n)).toContainText('0 / 7');
+  }
+  await expect(day(page, 'Zucker Log', 'Dienstag')).toHaveAttribute('aria-pressed', 'true');
+  await expect(card(page, 'Zucker Log')).toContainText('1 / 7');
+  for (const n of all) { // Tage vor der ersten Nutzung und heute bleiben offen
+    await expect(day(page, n, 'Montag')).toHaveAccessibleName(/2027$/);
+    await expect(day(page, n, 'Mittwoch')).toHaveAccessibleName(/2027$/);
+  }
+  // Nachtragen geht weiterhin, Entfernen führt zurück zur automatischen Wertung
+  await day(page, 'Hüftmobility', 'Dienstag').click();
+  await day(page, 'Gym Workout', 'Dienstag').click();
+  await expect(card(page, 'Hüftmobility')).toContainText('1 / 7');
+  await expect(card(page, 'Gym Workout')).toContainText('1 / 4');
+  await day(page, 'Gym Workout', 'Dienstag').click();
+  await expect(day(page, 'Gym Workout', 'Dienstag').locator('.dot')).toHaveText('RD');
+  await settle(page);
+  await page.reload();
+  await expect(card(page, 'Hüftmobility')).toContainText('1 / 7');
+  await expect(card(page, 'Zucker Log')).toContainText('1 / 7');
+});
+
+test('Zucker: X mit einem Tipp setzen und zurücknehmen', async ({ page }) => {
+  await open(page);
+  const today = day(page, 'Zucker Log', 'Donnerstag');
+  await today.click();
+  await expect(today).toHaveAccessibleName(/Süßigkeiten gegessen$/);
+  await expect(today.locator('.dot')).toHaveCSS('color', 'rgb(255, 85, 85)');
+  await expect(card(page, 'Zucker Log')).toContainText('0 / 7');
+  await today.click();
+  await expect(today).toHaveAccessibleName(/2027$/);
+  await today.click();
+  await settle(page);
+  await page.clock.setFixedTime(new Date('2027-01-16T10:00:00Z'));
+  await page.reload();
+  await expect(today).toHaveAccessibleName(/Süßigkeiten gegessen$/);
+  await expect(day(page, 'Zucker Log', 'Freitag')).toHaveAttribute('aria-pressed', 'true');
+  await expect(card(page, 'Zucker Log')).toContainText('1 / 7');
+  await day(page, 'Zucker Log', 'Freitag').click();
+  await expect(card(page, 'Zucker Log')).toContainText('0 / 7');
+  await day(page, 'Zucker Log', 'Freitag').click();
+  await go(page, 'zucker');
+  await expect(page.locator('.tile', { hasText: 'Aktuelle Serie' })).toContainText('1 Tag');
   await page.getByRole('button', { name: 'Eintragen' }).click();
-  await page.getByRole('radio', { name: 'Süßigkeiten gegessen' }).click();
+  await expect(page.getByRole('radio', { name: 'Süßigkeiten gegessen' })).toBeChecked();
+  await page.getByRole('radio', { name: 'Kein Eintrag' }).click();
+  await expect(page.getByRole('dialog')).toContainText('ab Mitternacht automatisch als „Süßigkeitenfrei“');
+  await page.getByRole('radio', { name: 'Süßigkeitenfrei' }).click();
   await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.locator('.tile', { hasText: 'Aktuelle Serie' })).toContainText('0 Tage');
-  await expect(page.locator('.tile', { hasText: 'Längste Serie' })).toContainText('3 Tage');
-  await go(page, 'dashboard');
-  await expect(day(page, 'Zucker Log', 'Donnerstag')).toHaveAttribute('aria-pressed', 'false');
-  await expect(day(page, 'Zucker Log', 'Donnerstag')).not.toHaveClass(/missed/);
+  await expect(page.locator('.tile', { hasText: 'Aktuelle Serie' })).toContainText('2 Tage');
 });
 
 test('Mobility: Übung mit Bild und Routine, Bereiche getrennt', async ({ page }) => {
@@ -165,26 +231,40 @@ test('Aufgaben: Wiederholung, Übertrag und Historie', async ({ page }) => {
   await expect(card(page, 'Erledigte Aufgaben')).toContainText('Steuer');
 });
 
-test('Ausgaben: Wochenbudget, Überschreitung, ändern und löschen', async ({ page }) => {
+test('Budget: Monat groß, Wochenrichtwert klein, Überschreitung, ändern und löschen', async ({ page }) => {
   await open(page);
-  const budget = card(page, 'Wochenbudget');
-  // Beispieldaten: 500 € im Januar, Woche 11.–17.1.
-  await expect(budget).toContainText(text('112,90 €'));
+  const budget = card(page, 'Monatsbudget');
+  const guide = budget.locator('.week-guide');
+  // Beispieldaten: 500 € im Januar, davon 112,90 € für die Woche 11.–17.1.
+  await expect(budget.locator('.card-meta')).toHaveText('Januar 2027');
+  await expect(budget.locator('.big')).toHaveText(text('500,00 €'));
+  await expect(guide.first()).toHaveText(/^Woche 11\.01\. – 17\.01\.noch 112,90\s€ von 112,90\s€$/);
   await expect(budget.locator('input[type=range]')).toHaveCount(0);
   await budget.getByLabel('Betrag').fill('30');
   await budget.getByLabel('Notiz (optional)').fill('Tanken');
   await budget.getByRole('button', { name: 'Hinzufügen' }).click();
-  await expect(budget).toContainText(text('82,90 €'));
+  await expect(budget.locator('.big')).toHaveText(text('470,00 €'));
+  await expect(guide.first()).toContainText(/noch 82,90\s€/);
   const fuel = budget.locator('.budget-row').first();
-  await expect(fuel).toContainText(text('-7,42 €'));
-  await expect(fuel.locator('.danger')).toHaveCSS('color', 'rgb(255, 85, 85)');
+  await expect(fuel.locator('.left')).toHaveText(text('70,00 €'));
+  await expect(fuel).toContainText(/Budget 100,00\s€/);
+  // Wochenrichtwert pro Kategorie nur bei Essen & Trinken
+  await expect(fuel.locator('.week-guide')).toHaveCount(0);
+  await expect(budget.locator('.budget-row').nth(1).locator('.week-guide')).toHaveText(/^Diese Wochenoch 56,45\s€ von 56,45\s€$/);
+  await expect(budget.locator('.budget-row').nth(2).locator('.week-guide')).toHaveCount(0);
+  await expect(fuel.locator('.bar')).not.toHaveClass(/over/);
+  await budget.getByLabel('Betrag').fill('80');
+  await budget.getByRole('button', { name: 'Hinzufügen' }).click();
+  await expect(fuel.locator('.left')).toHaveText(text('-10,00 €'));
   await expect(fuel.locator('.bar')).toHaveClass(/over/);
+  await page.getByRole('button', { name: 'Rückgängig' }).last().click();
+  await expect(budget.locator('.big')).toHaveText(text('470,00 €'));
   await budget.getByLabel('Betrag').fill('abc');
   await budget.getByRole('button', { name: 'Hinzufügen' }).click();
   await expect(budget.getByRole('alert')).toBeVisible();
   await settle(page);
   await page.reload();
-  await expect(card(page, 'Wochenbudget')).toContainText(text('82,90 €'));
+  await expect(budget.locator('.big')).toHaveText(text('470,00 €'));
 
   await go(page, 'finanzen/historie');
   const list = card(page, 'Ausgaben');
@@ -202,7 +282,25 @@ test('Ausgaben: Wochenbudget, Überschreitung, ändern und löschen', async ({ p
   await list.getByRole('button', { name: /bearbeiten/ }).click();
   await page.getByRole('button', { name: 'Löschen' }).click();
   await go(page, 'dashboard');
-  await expect(card(page, 'Wochenbudget').locator('.big')).toHaveText(text('112,90 €'));
+  await expect(card(page, 'Monatsbudget').locator('.big')).toHaveText(text('500,00 €'));
+});
+
+test('Budget startet am Monatswechsel frisch, die Woche endet am Monatsende', async ({ page }) => {
+  await open(page, 'dashboard', '2027-03-31T10:00:00Z'); // Mittwoch, 31. März
+  const budget = card(page, 'Monatsbudget'), guide = budget.locator('.week-guide').first();
+  await expect(guide).toHaveText(/^Woche 29\.03\. – 31\.03\.noch 48,40\s€/); // 500 € × 3 / 31, je Kategorie auf Cent
+  await budget.getByLabel('Betrag').fill('80');
+  await budget.getByRole('button', { name: 'Hinzufügen' }).click();
+  await expect(budget.locator('.big')).toHaveText(text('420,00 €'));
+  await expect(guide).toContainText(/31,60\s€ über/);
+  await expect(guide.locator('.danger')).toHaveCSS('color', 'rgb(255, 85, 85)');
+  await page.getByRole('button', { name: 'Nächster Tag' }).click();
+  await expect(budget.locator('.card-meta')).toHaveText('April 2027');
+  await expect(budget.locator('.big')).toHaveText(text('500,00 €'));
+  await expect(guide).toHaveText(/^Woche 01\.04\. – 04\.04\.noch 66,66\s€/); // 500 € × 4 / 30
+  await go(page, 'finanzen/variabel');
+  await expect(card(page, 'Wochenbudgets')).toContainText('29.03. – 31.03.2027');
+  await expect(card(page, 'Wochenbudgets')).not.toContainText('04.2027');
 });
 
 test('Kontostand und Prognose: keine Doppelbuchungen', async ({ page }) => {
@@ -316,7 +414,7 @@ test('Sicherung, Wiederherstellung und CSV', async ({ page }) => {
   await go(page, 'einstellungen');
   await page.getByLabel('Daten für den Export').selectOption('logs');
   const [csv] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Als CSV speichern' }).click()]);
-  expect(await readFile(await csv.path(), 'utf8')).toContain('11.01.2027;Gym Workout;Erledigt');
+  expect(await readFile(await csv.path(), 'utf8')).toContain('11.01.2027;Gym Workout;Trainiert;Eingetragen');
 });
 
 test('Dashboard-Reihenfolge lässt sich ändern', async ({ page }) => {
@@ -339,28 +437,20 @@ test('Alle Karten nutzen dasselbe Glasdesign', async ({ page }) => {
   expect([...styles][0]).toContain('16px');
 });
 
-/** Stellt die Brücke der iPhone-App nach, um die Kalenderkarte mit allen Berechtigungen zu prüfen. */
-async function fakeIPhone(page: Page, status: string, events: object[]) {
-  await page.addInitScript(({ status: initial, events: list }) => {
+/** Stellt die Brücke der iPhone-App nach, um die Zweitkopie der Daten zu prüfen. */
+async function fakeIPhone(page: Page) {
+  await page.addInitScript(() => {
     const files = JSON.parse(localStorage.getItem('files') ?? '{}');
-    let current = initial;
-    const calls: unknown[] = [];
     const methods = (names: string[]) => names.map((name) => ({ name, rtype: name === 'addListener' ? 'callback' : 'promise' }));
     const handlers: Record<string, (o: Record<string, never>) => unknown> = {
-      getPermission: () => ({ status: current }),
-      askPermission: () => { current = 'granted'; return { status: current }; },
-      listCalendars: () => ({ calendars: [{ id: 'a', title: 'Privat', source: 'iCloud', color: '#00AAFF' }, { id: 'b', title: 'Arbeit', source: 'iCloud', color: '#FFAA00' }] }),
-      listEvents: (o) => { calls.push(o); return { events: list }; },
       readFile: (o) => { if (!files[o.path]) throw new Error('fehlt'); return { data: files[o.path] }; },
       writeFile: (o) => { files[o.path] = o.data; localStorage.setItem('files', JSON.stringify(files)); return { uri: '' }; },
       checkPermissions: () => ({ display: 'denied' }),
     };
     Object.assign(window, {
-      calls,
       webkit: { messageHandlers: { bridge: { postMessage() {} } } },
       Capacitor: {
         PluginHeaders: [
-          { name: 'BesiCalendar', methods: methods(['getPermission', 'askPermission', 'listCalendars', 'listEvents', 'openSettings', 'addListener', 'removeListener']) },
           { name: 'Filesystem', methods: methods(['readFile', 'writeFile']) },
           { name: 'LocalNotifications', methods: methods(['checkPermissions']) },
         ],
@@ -368,47 +458,42 @@ async function fakeIPhone(page: Page, status: string, events: object[]) {
         nativeCallback: () => 'cb',
       },
     });
-  }, { status, events });
+  });
 }
-const EVENTS = [
-  { id: '1', title: 'Zahnarzt', start: '2027-01-14T14:30:00.000Z', end: '2027-01-14T15:15:00.000Z', allDay: false, calendarId: 'a', calendarTitle: 'Privat', color: '#00AAFF' },
-  { id: '2', title: 'Geburtstag Mama', start: '2027-01-13T23:00:00.000Z', end: '2027-01-14T22:59:59.000Z', allDay: true, calendarId: 'a', calendarTitle: 'Privat', color: '#00AAFF' },
-];
 
-test('Kalender im Browser: ehrlicher Hinweis statt erfundener Termine', async ({ page }) => {
+test('Gespeicherte Daten der Version mit Kalender laufen weiter', async ({ page }) => {
   await open(page);
-  await expect(card(page, 'Heutige Kalendertermine')).toContainText('Im Browser nicht verfügbar');
-  await expect(page.locator('.event')).toHaveCount(0);
-});
-
-test('Kalender auf dem iPhone: Berechtigung, Termine, Auswahl', async ({ page }) => {
-  await fakeIPhone(page, 'prompt', EVENTS);
-  await open(page);
-  await page.getByRole('button', { name: 'Kalenderzugriff erlauben' }).click();
-  await expect(page.locator('.event')).toHaveCount(2);
-  await expect(page.locator('.event').first()).toContainText('Ganztägig');
-  await expect(page.locator('.event').last()).toContainText('15:30');
-  await expect(page.locator('.event').last()).toContainText('16:15');
-  expect(await page.evaluate(() => (window as unknown as { calls: object[] }).calls.at(-1))).toMatchObject({ start: '2027-01-13T23:00:00.000Z', end: '2027-01-14T23:00:00.000Z' });
+  await day(page, 'Gym Workout', 'Montag').click();
+  await settle(page);
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((ok) => { const r = indexedDB.open('besicore'); r.onsuccess = () => ok(r.result); });
+    const tx = db.transaction(['settings', 'logs'], 'readwrite');
+    const store = tx.objectStore('settings'), logs = tx.objectStore('logs');
+    const old = await new Promise<Record<string, unknown>>((ok) => { const r = store.get('settings'); r.onsuccess = () => ok(r.result); });
+    const log = await new Promise<Record<string, unknown>>((ok) => { const r = logs.get('gym:2027-01-11'); r.onsuccess = () => ok(r.result); });
+    delete log.workoutTypeIds;
+    log.workoutTypeId = 'seed-type-beine';
+    await new Promise((ok) => { logs.put(log).onsuccess = ok; });
+    delete old.autoFrom;
+    old.dashboardOrder = ['calendar', 'sugar', 'gym', 'hip', 'neck', 'tasks', 'budget'];
+    old.calendar = { selectedIds: null, showCalendarName: true };
+    await new Promise((ok) => { store.put(old).onsuccess = ok; });
+    db.close();
+  });
+  await page.reload();
+  await expect(page.locator('main h2').first()).toHaveText('Zucker Log');
+  await expect(page.locator('main section.glass')).toHaveCount(6);
+  await expect(page.getByText('Kalendertermine')).toHaveCount(0);
+  await expect(card(page, 'Gym Workout')).toContainText('1 / 4');
   await go(page, 'einstellungen');
-  await page.getByRole('checkbox', { name: /Arbeit/ }).click();
-  await go(page, 'dashboard');
-  await expect(page.locator('.event')).toHaveCount(2);
-  expect(await page.evaluate(() => (window as unknown as { calls: object[] }).calls.at(-1))).toMatchObject({ calendarIds: ['a'] });
-});
-
-test('Kalender auf dem iPhone: verweigert und leer', async ({ page, context }) => {
-  await fakeIPhone(page, 'denied', []);
-  await open(page);
-  await expect(card(page, 'Heutige Kalendertermine')).toContainText('Kein Kalenderzugriff');
-  const second = await context.newPage();
-  await fakeIPhone(second, 'granted', []);
-  await open(second);
-  await expect(card(second, 'Heutige Kalendertermine')).toContainText('Keine Termine für heute');
+  await expect(card(page, 'Dashboard-Reihenfolge').getByRole('listitem')).toHaveCount(6);
+  await expect(page.getByText('iPhone-Kalender')).toHaveCount(0);
+  await go(page, 'gym');
+  await expect(card(page, 'Trainingshistorie')).toContainText('Beine');
 });
 
 test('iPhone-App stellt Daten aus der Zweitkopie wieder her', async ({ page }) => {
-  await fakeIPhone(page, 'denied', []);
+  await fakeIPhone(page);
   await open(page);
   await day(page, 'Gym Workout', 'Montag').click();
   await page.clock.runFor(1500);

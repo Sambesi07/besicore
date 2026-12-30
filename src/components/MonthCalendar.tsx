@@ -1,7 +1,8 @@
 import { formatDateLong, monthDays, monthOf, WEEKDAYS_SHORT, weekday, type ISODate, type MonthKey } from '../lib/dates';
+import type { DayStatus } from '../lib/logs';
 import { MonthStepper } from './ui';
 
-export type DayMark = 'done' | 'missed' | undefined;
+export type DayMark = DayStatus | undefined;
 
 export function MonthCalendar({ month, onMonth, today, mark, isRest, onSelect, describe }: {
   month: MonthKey; onMonth: (m: MonthKey) => void; today: ISODate;

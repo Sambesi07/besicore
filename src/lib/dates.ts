@@ -61,6 +61,9 @@ export const weekDays = (d: ISODate): ISODate[] => {
   return Array.from({ length: 7 }, (_, i) => addDays(start, i));
 };
 
+/** Budgetwoche: Montag bis Sonntag, am Monatswechsel in zwei Abschnitte geteilt. */
+export const budgetWeek = (d: ISODate): ISODate[] => weekDays(d).filter((x) => monthOf(x) === monthOf(d));
+
 /** Kalenderwoche nach ISO 8601. */
 export function isoWeek(d: ISODate): { year: number; week: number } {
   const thursday = addDays(weekStart(d), 3);
@@ -87,10 +90,10 @@ export const formatDateShort = (d: ISODate): string => `${d.slice(8, 10)}.${d.sl
 export const formatDateLong = (d: ISODate): string => `${+d.slice(8, 10)}. ${MONTHS[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
 export const formatWeekdayDate = (d: ISODate): string => `${WEEKDAYS_SHORT[weekday(d)]}, ${formatDate(d)}`;
 export const formatMonth = (m: MonthKey): string => `${MONTHS[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
-export const formatWeekRange = (d: ISODate): string => {
-  const days = weekDays(d);
-  return `${formatDateShort(days[0])} – ${formatDate(days[6])}`;
-};
+const formatRange = (days: ISODate[]): string =>
+  days.length === 1 ? formatDate(days[0]) : `${formatDateShort(days[0])} – ${formatDate(days.at(-1)!)}`;
+export const formatWeekRange = (d: ISODate): string => formatRange(weekDays(d));
+export const formatBudgetWeek = (d: ISODate): string => formatRange(budgetWeek(d));
 export const formatInstant = (iso: string): string => {
   const p = berlinParts(iso);
   return `${formatDate(p.date)}, ${p.time} Uhr`;

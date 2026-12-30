@@ -10,29 +10,35 @@ import { toast } from './toast';
 
 /* ---------- Wochen-Logs ---------- */
 
+/**
+ * Antippen eines Tages. Training und Mobility: Haken setzen oder entfernen.
+ * Zucker: X setzen oder entfernen, der Haken kommt am Tagesende von selbst.
+ */
 export function toggleLog(category: LogCategory, date: ISODate) {
   if (date > today()) return;
   const id = logId(category, date);
   const existing = getData().logs[id];
-  if (existing?.status === 'done') {
+  const status = category === 'sugar' ? 'missed' : 'done';
+  if (existing?.status === status) {
     commit(remove('logs', id));
-    if (existing.note || existing.workoutTypeId || existing.routineId) {
+    if (existing.note || existing.workoutTypeIds.length || existing.routineId) {
       toast(`Eintrag vom ${formatDate(date)} entfernt`, { undo: () => commit(put('logs', existing)) });
     }
   } else {
-    commit(put('logs', existing ? { ...existing, status: 'done' } : emptyLog(category, date)));
+    commit(put('logs', { ...(existing ?? emptyLog(category, date)), status }));
   }
 }
 export const emptyLog = (category: LogCategory, date: ISODate): Omit<Log, 'updatedAt'> =>
-  ({ id: logId(category, date), category, date, status: 'done', workoutTypeId: null, routineId: null, note: '' });
+  ({ id: logId(category, date), category, date, status: 'done', workoutTypeIds: [], routineId: null, note: '' });
 
 /** Neues Ziel gilt ab der laufenden Woche. Beim ersten Mal wird das bisherige Ziel für ältere Wochen festgehalten. */
 export function setGoal(category: LogCategory, target: number, current: number) {
-  const { goals, logs } = getData();
+  const { goals, logs, settings } = getData();
   const week = weekStart(today());
   const changes: Change[] = [];
   if (!Object.values(goals).some((g) => g.category === category)) {
-    const first = Object.values(logs).filter((l) => l.category === category).map((l) => l.date).sort()[0];
+    const dates = Object.values(logs).filter((l) => l.category === category).map((l) => l.date);
+    const first = [...dates, settings.settings.autoFrom ?? week].sort()[0];
     if (first && weekStart(first) < week) {
       changes.push(put('goals', { id: `${category}:${weekStart(first)}`, category, weekStart: weekStart(first), target: current }));
     }

@@ -2,7 +2,7 @@
 
 Die Web-App läuft auf iPhone, Tablet und PC, auch offline. Deine Einträge bleiben im Speicher des jeweiligen Geräts. Der Anbieter liefert nur die leere App aus und bekommt deine Daten nicht.
 
-Nicht enthalten: der iPhone-Kalender. Erinnerungen erscheinen nur, solange die App geöffnet ist.
+Erinnerungen erscheinen nur, solange die App geöffnet ist.
 
 ## 1. Adresse
 

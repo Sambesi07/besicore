@@ -11,7 +11,7 @@ import { useToday } from '../../state/app';
 import { commit, put, remove, useFinance } from '../../state/store';
 import { toast } from '../../state/toast';
 import { CATEGORY_LABEL } from '../labels';
-import { ExpenseForm } from './BudgetCard';
+import { byDate, ExpenseForm, ExpenseList } from './Expenses';
 
 export function VariableSection() {
   const today = useToday();
@@ -20,6 +20,7 @@ export function VariableSection() {
   const [month, setMonth] = useState<MonthKey>(current);
   const [edit, setEdit] = useState<ExpenseCategory | null>(null);
   const total = totalUsage(EXPENSE_CATEGORIES.map((c) => monthUsage(data, c, month)));
+  const expenses = data.expenses.filter((e) => monthOf(e.date) === month).sort(byDate);
   const weeks: string[] = [];
   for (let d = weekStart(monthStart(month)); d <= monthEnd(month); d = addDays(d, 7)) weeks.push(d < monthStart(month) ? monthStart(month) : d);
 
@@ -52,6 +53,9 @@ export function VariableSection() {
       </div>
       <div>
         <Card title="Ausgabe erfassen" icon={Plus}><ExpenseForm /></Card>
+        <Card title={`Ausgaben im ${formatMonth(month)}`} meta={expenses.length > 0 && <span className="card-meta"><b>{formatEuro(total.spent)}</b></span>}>
+          {expenses.length ? <ExpenseList list={expenses} /> : <p className="empty">In diesem Monat ist noch nichts erfasst.</p>}
+        </Card>
         <Card title="Wochenbudgets">
           <table>
             <thead><tr><th scope="col">Woche</th><th scope="col">Budget</th><th scope="col">Rest</th></tr></thead>

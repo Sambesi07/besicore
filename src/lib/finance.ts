@@ -5,7 +5,7 @@ import type { Balance, Budget, Expense, ExpenseCategory, FixedItem, Payment } fr
 import { EXPENSE_CATEGORIES } from '../data/schema';
 import type { Cents } from './money';
 import {
-  addMonths, berlinParts, budgetWeek, clampedDay, daysInMonth, monthEnd, monthOf, monthStart,
+  addMonths, berlinParts, budgetWeek, clampedDay, daysInMonth, diffDays, monthEnd, monthOf, monthStart,
   type ISODate, type MonthKey,
 } from './dates';
 
@@ -160,6 +160,59 @@ export function balanceState(d: FinanceData): BalanceState | null {
   ];
   const delta = sum(deltas);
   return { anchor, delta, current: anchor.amount + delta, notIncluded: deltas.length };
+}
+
+/* ---------- Monatsvergleich ---------- */
+
+/** So viele Tage neben dem Monatsletzten zählt ein Kontostand noch als Monatsende. */
+const CLOSING_DAYS = 3;
+
+/**
+ * Kontostand am Monatsende: der Eintrag, der dem Monatsletzten am nächsten liegt, bei gleichem Tag der zuletzt bestätigte.
+ * 0:00 Uhr am 1. ist das Ende des Vormonats. Solange der Monat läuft, zählt noch kein Eintrag von vor dem letzten Tag.
+ */
+export function closingBalance(balances: Balance[], month: MonthKey, today: ISODate): Balance | null {
+  const end = monthEnd(month);
+  let best: Balance | null = null, distance = Infinity;
+  for (const b of balances) {
+    const { date, time } = berlinParts(b.at);
+    const days = diffDays(end, date);
+    const off = days === 1 && time === '00:00' ? 0 : Math.abs(days);
+    if (off > CLOSING_DAYS || (days < 0 && today <= end)) continue;
+    if (off < distance || (off === distance && b.createdAt > best!.createdAt)) { best = b; distance = off; }
+  }
+  return best;
+}
+
+export interface MonthComparison {
+  month: MonthKey; start: Balance; end: Balance;
+  /** Geplanter Überschuss und tatsächliche Veränderung des Kontostands */
+  planned: Cents; actual: Cents;
+  /** Positiv: weniger ausgegeben als geplant. Negativ: mehr ausgegeben. */
+  difference: Cents;
+}
+/** Der Monat, dessen Kontostand als Nächstes fehlt. Ohne Startwert ist noch kein Zielwert bekannt. */
+export interface NextComparison { month: MonthKey; target: Cents | null }
+
+/** Vergleicht je Monat den geplanten Überschuss mit der Veränderung des Kontostands von Monatsende zu Monatsende. */
+export function monthComparisons(d: Pick<FinanceData, 'fixedItems' | 'budgets' | 'balances'>, today: ISODate): { done: MonthComparison[]; next: NextComparison | null } {
+  const current = monthOf(today), done: MonthComparison[] = [];
+  if (!d.fixedItems.length) return { done, next: null };
+  const closing = (m: MonthKey) => closingBalance(d.balances, m, today);
+  const first = d.balances.map((b) => monthOf(berlinParts(b.at).date)).sort()[0] ?? current;
+  for (let month = first; month <= current; month = addMonths(month, 1)) {
+    const start = closing(addMonths(month, -1)), end = closing(month);
+    if (!start || !end || !d.fixedItems.some((i) => isActive(i, month))) continue;
+    const planned = monthPlan(d, month).surplus, actual = end.amount - start.amount;
+    done.unshift({ month, start, end, planned, actual, difference: actual - planned });
+  }
+  // Bis zum 3. lässt sich der Vormonat noch nachtragen
+  const previous = addMonths(current, -1);
+  const late = +today.slice(8, 10) <= CLOSING_DAYS && !closing(previous) && closing(addMonths(previous, -1)) && d.fixedItems.some((i) => isActive(i, previous));
+  const month = late ? previous : planMonth(d.fixedItems, current);
+  if (closing(month)) return { done, next: null };
+  const start = closing(addMonths(month, -1));
+  return { done, next: { month, target: start ? start.amount + monthPlan(d, month).surplus : null } };
 }
 
 /* ---------- Prognose ---------- */

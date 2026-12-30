@@ -5,11 +5,13 @@ import { Euro, Field, Glass, Tile } from '../../components/ui';
 import { financeSeed, seedFile } from '../../data/seed';
 import { openVault, WrongCodeError, type Vault } from '../../data/vault';
 import { formatInstant, formatMonth, monthOf, type ISODate } from '../../lib/dates';
-import { balanceState, forecast, monthPlan, planMonth } from '../../lib/finance';
+import { balanceState, forecast, monthComparisons, monthPlan, planMonth } from '../../lib/finance';
+import { formatEuro } from '../../lib/money';
 import { href, useToday } from '../../state/app';
 import { commit, getData, put, useFinance, useList } from '../../state/store';
 import { toast } from '../../state/toast';
 import { BalanceProposal } from './Account';
+import { comparisonText } from './Comparison';
 
 /** Was für eine verlässliche Prognose noch fehlt */
 export function OpenPoints() {
@@ -105,6 +107,7 @@ export function Overview() {
   const plan = monthPlan(data, month);
   const state = balanceState(data);
   const end = forecast(data, today)?.months[0].end;
+  const [last] = monthComparisons(data, today).done;
   const link = <a className="neon small" href={href('finanzen', 'kontostand')}>Kontostand eintragen</a>;
   return (
     <div className="stack" style={{ gap: 'var(--gap)' }}>
@@ -119,6 +122,7 @@ export function Overview() {
         <Tile wide label={plan.surplus < 0 ? 'Geplantes Minus pro Monat' : 'Geplanter Überschuss pro Monat'} value={<Euro value={plan.surplus} />} tone={plan.surplus > 0 ? 'neon' : ''} />
         <Tile label="Aktueller Kontostand" value={state ? <Euro value={state.current} /> : link} />
         <Tile label={`Prognose Ende ${formatMonth(monthOf(today))}`} value={end === undefined ? link : <Euro value={end} />} />
+        {last && <Tile wide label={`${formatMonth(last.month)}: ${comparisonText(last.difference)}`} value={<a href={href('finanzen', 'kontostand')} className={last.difference < 0 ? 'danger' : ''}>{formatEuro(Math.abs(last.difference))}</a>} />}
       </div>
       {state && <p className="muted small">Kontostand bestätigt mit Stand {formatInstant(state.anchor.at)}{state.notIncluded ? `, seitdem ${state.notIncluded} ${state.notIncluded === 1 ? 'Buchung' : 'Buchungen'} erfasst` : ''}.</p>}
       <OpenPoints />

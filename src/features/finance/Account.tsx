@@ -9,6 +9,7 @@ import { useToday } from '../../state/app';
 import { commit, newId, put, remove, useFinance, useStore } from '../../state/store';
 import { toast } from '../../state/toast';
 import { CATEGORY_LABEL } from '../labels';
+import { ComparisonCard } from './Comparison';
 import { PaymentChecklist } from './Fixed';
 
 /** Vorgeschlagener Anfangskontostand aus den Startdaten, gilt erst nach Bestätigung. */
@@ -60,6 +61,7 @@ export function AccountSection() {
           ) : <p className="muted" style={{ marginBottom: 12 }}>Trage deinen Kontostand ein, damit BesiCore die Prognose berechnen kann.</p>}
           <button type="button" className={`btn block ${state || !proposal ? 'primary' : ''}`} onClick={() => setEdit(true)}><Pencil size={17} />{state ? 'Kontostand aktualisieren' : 'Kontostand eintragen'}</button>
         </Card>
+        <ComparisonCard />
       </div>
       <div>
         {state && (

@@ -205,3 +205,45 @@ describe('Prognose', () => {
     expect(r.months[1].end).toBe(100000 + 200000 - 50000 - 10000);
   });
 });
+
+describe('Monatsvergleich', () => {
+  // Plan: 2.000 € Einnahmen − 700 € fix − 500 € variabel = 800 € Überschuss
+  const plan = {
+    fixedItems: [item({ kind: 'income', amount: 200000, startDate: '2027-01-01' }), item({ amount: 70000, startDate: '2027-01-01' })],
+    budgets: [budget('food', '2027-01', 50000)],
+  };
+  const dec = balance('2026-12-31', '20:00', 100000), jan = balance('2027-01-31', '20:00', 171500), feb = balance('2027-02-28', '21:00', 255000);
+  const run = (balances: ReturnType<typeof balance>[], today: string) => f.monthComparisons(fin({ ...plan, balances }), today);
+
+  it('vergleicht die Veränderung des Kontostands mit dem geplanten Überschuss', () => {
+    const { done, next } = run([dec, jan, feb], '2027-02-28');
+    expect(done.map((c) => [c.month, c.planned, c.actual, c.difference])).toEqual([['2027-02', 80000, 83500, 3500], ['2027-01', 80000, 71500, -8500]]);
+    expect(next).toBeNull();
+  });
+  it('nennt vor dem Start und im laufenden Monat, was als Nächstes fehlt', () => {
+    expect(run([], '2026-12-30')).toEqual({ done: [], next: { month: '2027-01', target: null } });
+    expect(run([dec], '2026-12-31')).toEqual({ done: [], next: { month: '2027-01', target: 180000 } });
+    expect(run([dec, jan], '2027-02-10').next).toEqual({ month: '2027-02', target: 251500 });
+    expect(f.monthComparisons(fin({ balances: [dec] }), '2027-01-10')).toEqual({ done: [], next: null });
+  });
+  it('wertet 0:00 Uhr am 1. als Ende des Vormonats', () => {
+    expect(run([balance('2027-01-01', '00:00', 100000), jan], '2027-01-31').done[0]).toMatchObject({ month: '2027-01', actual: 71500 });
+  });
+  it('ignoriert Kontostände mitten im Monat und nimmt die letzte Korrektur', () => {
+    const mid = balance('2027-01-15', '12:00', 5), wrong = balance('2027-01-31', '10:00', 1);
+    expect(run([dec, mid, wrong, jan], '2027-02-01').done[0].end).toBe(jan);
+    expect(run([dec, mid], '2027-01-20').done).toEqual([]);
+  });
+  it('lässt wenige Tage Abstand zu, aber nicht solange der Monat noch läuft', () => {
+    const early = balance('2027-01-29', '12:00', 160000), late = balance('2027-02-02', '12:00', 165000), tooLate = balance('2027-02-04', '12:00', 1);
+    expect(run([dec, early], '2027-01-30').done).toEqual([]);
+    expect(run([dec, early], '2027-02-01').done[0].actual).toBe(60000);
+    expect(run([dec, late], '2027-02-02').done[0].actual).toBe(65000);
+    expect(run([dec, tooLate], '2027-02-04').done).toEqual([]);
+  });
+  it('erinnert bis zum 3. an den Vormonat und überspringt danach die Lücke', () => {
+    expect(run([dec], '2027-02-03').next).toEqual({ month: '2027-01', target: 180000 });
+    expect(run([dec], '2027-02-04').next).toEqual({ month: '2027-02', target: null });
+    expect(run([dec, feb], '2027-02-28').done).toEqual([]);
+  });
+});

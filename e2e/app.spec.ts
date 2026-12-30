@@ -280,7 +280,7 @@ test('Budget: Monat groß, Wochenrichtwert klein, Überschreitung, ändern und l
   await expect(list).toContainText('Keine Ausgabe passt');
   await page.getByLabel('Kategorie').first().selectOption('all');
   await list.getByRole('button', { name: /bearbeiten/ }).click();
-  await page.getByRole('button', { name: 'Löschen' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
   await go(page, 'dashboard');
   await expect(card(page, 'Monatsbudget').locator('.big')).toHaveText(text('500,00 €'));
 });
@@ -610,4 +610,70 @@ test('Verschlüsselte Finanzdaten: falscher Code, freischalten, eigene Budgets b
   await expect(page.locator('main')).toContainText(text('2.000,00 €'));
   await expect(page.locator('main')).toContainText(text('583,00 €')); // 100 + 333 + 150: eigenes Budget bleibt
   await expect(card(page, 'Finanzplan einrichten')).toHaveCount(0);
+});
+
+test('Variable Kosten: direkt an der Eingabe, unter Variable Kosten und in der Historie löschen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page);
+  const budget = card(page, 'Monatsbudget');
+  for (const [amount, note] of [['30', 'Tanken'], ['12,50', 'Pizza'], ['8', '']]) {
+    await budget.getByLabel('Betrag').fill(amount);
+    await budget.getByLabel('Notiz (optional)').fill(note);
+    await budget.getByRole('button', { name: 'Hinzufügen' }).click();
+  }
+  await expect(budget.locator('.big')).toHaveText(text('449,50 €'));
+  const trash = budget.getByRole('button', { name: /löschen$/ });
+  await expect(trash).toHaveCount(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await budget.getByRole('button', { name: /^Tanken, .* löschen$/ }).click();
+  await expect(budget.locator('.big')).toHaveText(text('479,50 €'));
+  await page.getByRole('button', { name: 'Rückgängig' }).last().click();
+  await expect(budget.locator('.big')).toHaveText(text('449,50 €'));
+  await budget.getByRole('button', { name: /^Tanken, .* löschen$/ }).click();
+
+  await go(page, 'finanzen/variabel');
+  const month = card(page, 'Ausgaben im Januar 2027');
+  await expect(month.locator('.card-meta')).toHaveText(text('20,50 €'));
+  await month.getByRole('button', { name: /^Pizza, .* löschen$/ }).click();
+  await expect(month.locator('.card-meta')).toHaveText(text('8,00 €'));
+
+  await go(page, 'finanzen/historie');
+  await card(page, 'Ausgaben').getByRole('button', { name: /^Sprit.* löschen$/ }).click();
+  await expect(card(page, 'Ausgaben')).toContainText('Noch keine Ausgaben erfasst');
+  await settle(page);
+  await page.reload();
+  await expect(card(page, 'Ausgaben')).toContainText('Noch keine Ausgaben erfasst');
+});
+
+test('Monatsvergleich: Kontostand am Monatsende gegen geplanten Überschuss', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const enter = async (amount: string) => {
+    await page.getByRole('button', { name: /^Kontostand (aktualisieren|eintragen)$/ }).click();
+    await page.getByRole('dialog').getByRole('textbox', { name: 'Kontostand' }).fill(amount);
+    await page.getByRole('button', { name: 'Kontostand bestätigen' }).click();
+  };
+  const at = async (time: string) => { await settle(page); await page.clock.setSystemTime(new Date(time)); await page.reload(); };
+  await open(page, 'finanzen/kontostand', '2026-12-31T19:00:00Z');
+  const box = card(page, 'Monatsvergleich');
+  await expect(box).toContainText('Der Vergleich beginnt im Januar 2027. Trag am 31.12.2026 deinen Kontostand ein');
+  await enter('1000');
+  await expect(box).toContainText('Trag am 31.01.2027 deinen Kontostand ein');
+  await expect(box).toContainText(text('1.775,00 €'));
+
+  await at('2027-01-31T19:00:00Z');
+  await enter('1690');
+  await expect(box.locator('.big')).toHaveText(text('85,00 €'));
+  await expect(box.locator('.big')).toHaveCSS('color', 'rgb(255, 85, 85)');
+  await expect(box).toContainText('mehr ausgegeben als geplant');
+  await expect(box.locator('tr.sum')).toContainText(text('-85,00 €'));
+
+  await at('2027-02-28T19:00:00Z');
+  await enter('2500');
+  await expect(box.locator('.big')).toHaveText(text('35,00 €'));
+  await expect(box).toContainText('weniger ausgegeben als geplant');
+  await expect(box.locator('table').last().locator('tbody tr')).toHaveCount(3);
+  await expect(box.locator('tr.sum').last()).toContainText(text('-50,00 €'));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await go(page, 'finanzen/uebersicht');
+  await expect(page.locator('.tile', { hasText: 'Februar 2027: weniger ausgegeben als geplant' }).locator('strong')).toHaveText(text('35,00 €'));
 });

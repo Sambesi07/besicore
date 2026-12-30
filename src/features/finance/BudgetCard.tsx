@@ -1,15 +1,14 @@
-import { Plus, Wallet } from 'lucide-react';
-import { useState } from 'react';
+import { Wallet } from 'lucide-react';
 import { EXPENSE_ICON } from '../../components/icons';
-import { Bar, Card, DateInput, Euro, Field, MoneyInput, readMoney, Segmented } from '../../components/ui';
+import { Bar, Card, Euro } from '../../components/ui';
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from '../../data/schema';
 import { formatBudgetWeek, formatMonth, monthOf, type ISODate } from '../../lib/dates';
 import { monthUsage, totalUsage, weekUsage, type BudgetUsage } from '../../lib/finance';
 import { formatEuro } from '../../lib/money';
-import { addExpense } from '../../state/actions';
-import { href, useToday } from '../../state/app';
+import { href } from '../../state/app';
 import { useFinance } from '../../state/store';
 import { CATEGORY_LABEL } from '../labels';
+import { ExpenseForm, ExpenseList } from './Expenses';
 
 /** Wochenrichtwert in klein: was in dieser Woche noch drin ist oder schon darüber liegt. */
 const WeekGuide = ({ label, week }: { label: string; week: BudgetUsage }) => (
@@ -38,41 +37,12 @@ function UsageRow({ category, month, week }: { category: ExpenseCategory; month:
   );
 }
 
-const SHORT: Record<ExpenseCategory, string> = { fuel: 'Sprit', food: 'Essen', lifestyle: 'Lifestyle' };
-export const CATEGORY_OPTIONS = EXPENSE_CATEGORIES.map((c) => ({ value: c, label: SHORT[c], icon: EXPENSE_ICON[c] }));
-
-export function ExpenseForm() {
-  const today = useToday();
-  const [category, setCategory] = useState<ExpenseCategory>('fuel');
-  const [amount, setAmount] = useState('');
-  const [picked, setDate] = useState<ISODate | null>(null);
-  const [note, setNote] = useState('');
-  const [error, setError] = useState('');
-  const add = () => {
-    const cents = readMoney(amount);
-    if (!cents || cents < 0) return setError('Gib einen Betrag ein, zum Beispiel 12,50.');
-    addExpense(cents, category, picked ?? today, note.trim());
-    setAmount(''); setNote(''); setDate(null); setError('');
-  };
-  return (
-    <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); add(); }}>
-      <Segmented stacked label="Kategorie" value={category} onChange={setCategory} options={CATEGORY_OPTIONS} />
-      <div className="grid2">
-        <Field label="Betrag"><MoneyInput value={amount} invalid={!!error} onChange={(v) => { setAmount(v); setError(''); }} /></Field>
-        <Field label="Datum"><DateInput value={picked ?? today} max={today} onChange={setDate} /></Field>
-      </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      <input className="input" aria-label="Notiz (optional)" placeholder="Notiz (optional)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
-      <button className="btn primary"><Plus size={18} />Hinzufügen</button>
-    </form>
-  );
-}
-
 /** Monatsbudget groß, der Richtwert für die gewählte Woche klein darunter. */
 export function BudgetCard({ date }: { date: ISODate }) {
   const data = useFinance();
   const month = monthOf(date);
   const rows = EXPENSE_CATEGORIES.map((category) => ({ category, month: monthUsage(data, category, month), week: weekUsage(data, category, date) }));
+  const recent = data.expenses.filter((e) => monthOf(e.date) === month).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3);
   const total = totalUsage(rows.map((r) => r.month)), week = totalUsage(rows.map((r) => r.week));
   return (
     <Card icon={Wallet} title="Monatsbudget" href={href('finanzen', 'variabel')} meta={<span className="card-meta">{formatMonth(month)}</span>}>
@@ -83,6 +53,12 @@ export function BudgetCard({ date }: { date: ISODate }) {
       <div className="budget-rows">{rows.map((r) => <UsageRow key={r.category} {...r} />)}</div>
       <hr className="divider" />
       <ExpenseForm />
+      {recent.length > 0 && (
+        <div style={{ marginTop: 18 }}>
+          <div className="row between"><h3>Zuletzt erfasst</h3><a className="neon small" href={href('finanzen', 'historie')}>Alle anzeigen</a></div>
+          <ExpenseList flat list={recent} />
+        </div>
+      )}
     </Card>
   );
 }

@@ -34,7 +34,8 @@ Als Web-App: [docs/Web-App.md](docs/Web-App.md). Als native App: [docs/iOS.md](d
 ## Private Daten
 
 - `src/data/private/seed.json` enthält die Finanz-Startdaten und ist per `.gitignore` ausgeschlossen, ebenso Excel-Dateien, Sicherungen und CSV-Exporte.
-- `npm run build` bindet diese Datei nicht ein. Eine so gebaute App bietet unter Finanzen „Startdaten laden“ an.
+- `npm run build` bindet diese Datei nicht ein. Enthalten ist nur `src/data/startdaten.verschluesselt.json` (AES-256-GCM). Unter Finanzen werden die Daten einmal mit dem Code freigeschaltet.
+- `npm run startdaten` verschlüsselt `seed.json` neu. Der Code steht in `src/data/private/code.txt`, wird beim ersten Mal zufällig erzeugt und darf nicht veröffentlicht werden.
 - Sicherungen sind unverschlüsselt.
 - Die fertige Web-Version verbietet per Content-Security-Policy jede Verbindung zu fremden Servern.
 

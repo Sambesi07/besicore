@@ -3,6 +3,7 @@ import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { existsSync, readFileSync } from 'node:fs';
+import { lockVault } from './src/data/vault';
 
 /** Verbietet im fertigen Build jede Verbindung zu fremden Servern (kein Tracking möglich). */
 const csp: Plugin = {
@@ -37,11 +38,24 @@ const seed = (mode: string): Plugin => ({
   },
 });
 
+/** Verschlüsselte Startdaten für die Web-App. e2e bekommt erfundene Beispieldaten mit öffentlichem Testcode. */
+const vault = (mode: string): Plugin => ({
+  name: 'besicore-vault',
+  resolveId: (id) => (id === 'virtual:vault' ? '\0virtual:vault' : undefined),
+  async load(id) {
+    if (id !== '\0virtual:vault') return;
+    const file = 'src/data/startdaten.verschluesselt.json';
+    if (mode === 'e2e') return `export default ${JSON.stringify(await lockVault(JSON.parse(readFileSync('src/data/seed.example.json', 'utf8')), 'TEST0-TEST0-TEST0-TEST0', 1000))};`;
+    return `export default ${existsSync(file) ? readFileSync(file, 'utf8').trim() : 'null'};`;
+  },
+});
+
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [
     react(),
     seed(mode),
+    vault(mode),
     csp,
     VitePWA({
       registerType: 'prompt',

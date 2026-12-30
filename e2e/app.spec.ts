@@ -573,3 +573,41 @@ test('Kopfbereich: Logo liegt unter dem weichgezeichneten iPhone-Rand', async ({
   expect(await page.locator('.shell').evaluate((e) => { const s = getComputedStyle(e, '::before'); return [s.position, s.height, s.backgroundColor]; })).toEqual(['fixed', '59px', 'rgb(8, 10, 9)']);
   await expect(bar).toHaveCSS('background-color', 'rgb(8, 10, 9)');
 });
+
+test('Verschlüsselte Finanzdaten: falscher Code, freischalten, eigene Budgets bleiben', async ({ page }) => {
+  await open(page);
+  await settle(page);
+  // Zustand der veröffentlichten App: noch keine Finanzdaten, aber ein selbst gesetztes Essensbudget
+  await page.evaluate(() => new Promise<void>((ok, fail) => {
+    const r = indexedDB.open('besicore');
+    r.onsuccess = () => {
+      const tx = r.result.transaction(['fixedItems', 'budgets', 'proposals'], 'readwrite');
+      tx.objectStore('fixedItems').clear();
+      tx.objectStore('proposals').clear();
+      const budgets = tx.objectStore('budgets'), all = budgets.getAll();
+      all.onsuccess = () => { for (const b of all.result) if (b.category === 'food') budgets.put({ ...b, amount: 33300 }); else budgets.delete(b.id); };
+      tx.oncomplete = () => { r.result.close(); ok(); };
+      tx.onerror = () => fail(tx.error);
+    };
+  }));
+  await page.goto('/#/finanzen/uebersicht');
+  await page.reload();
+  const box = card(page, 'Finanzplan einrichten'), code = box.getByLabel('Code'), unlock = box.getByRole('button', { name: 'Finanzdaten freischalten' });
+  await expect(unlock).toBeDisabled();
+  for (const wrong of ['1234', 'TEST0-TEST0-TEST0-TEST1']) {
+    await code.fill(wrong);
+    await unlock.click();
+    await expect(box.getByRole('alert')).toContainText('Der Code stimmt nicht');
+  }
+  await expect(page.locator('main')).not.toContainText(text('2.000,00 €'));
+  await code.fill('test0 test0 testo test0');
+  await expect(box.getByRole('alert')).toHaveCount(0);
+  await code.press('Enter');
+  await expect(box).toHaveCount(0);
+  await expect(page.locator('main')).toContainText(text('2.000,00 €'));
+  await settle(page);
+  await page.reload();
+  await expect(page.locator('main')).toContainText(text('2.000,00 €'));
+  await expect(page.locator('main')).toContainText(text('583,00 €')); // 100 + 333 + 150: eigenes Budget bleibt
+  await expect(card(page, 'Finanzplan einrichten')).toHaveCount(0);
+});

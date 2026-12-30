@@ -1,8 +1,10 @@
-import { AlertCircle, FileUp, Info } from 'lucide-react';
-import type { ChangeEvent } from 'react';
-import { Euro, Glass, Tile } from '../../components/ui';
+import vault from 'virtual:vault';
+import { AlertCircle, FileUp, Info, LockOpen } from 'lucide-react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { Euro, Field, Glass, Tile } from '../../components/ui';
 import { financeSeed, seedFile } from '../../data/seed';
-import { formatInstant, formatMonth, monthOf } from '../../lib/dates';
+import { openVault, WrongCodeError, type Vault } from '../../data/vault';
+import { formatInstant, formatMonth, monthOf, type ISODate } from '../../lib/dates';
 import { balanceState, forecast, monthPlan, planMonth } from '../../lib/finance';
 import { href, useToday } from '../../state/app';
 import { commit, getData, put, useFinance, useList } from '../../state/store';
@@ -30,6 +32,48 @@ export function OpenPoints() {
   );
 }
 
+/** Übernimmt Startdaten. Was auf diesem Gerät schon eingetragen ist, bleibt unverändert. */
+function applySeed(raw: unknown, today: ISODate) {
+  const seed = seedFile.parse(raw);
+  const s = financeSeed(seed, today);
+  const now = getData(), { settings } = now.settings;
+  commit(
+    ...Object.values(s.fixedItems).filter((r) => !now.fixedItems[r.id]).map((r) => put('fixedItems', r)),
+    ...Object.values(s.budgets).filter((r) => !Object.values(now.budgets).some((b) => b.category === r.category)).map((r) => put('budgets', r)),
+    ...Object.values(s.proposals).map((r) => put('proposals', r)),
+    ...(seed.userName && !settings.userName ? [put('settings', { ...settings, userName: seed.userName })] : []),
+  );
+  toast('Finanzdaten geladen');
+}
+
+function UnlockSeed({ vault }: { vault: Vault }) {
+  const today = useToday();
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const unlock = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      applySeed(await openVault(vault, code), today);
+    } catch (e) {
+      setError(e instanceof WrongCodeError ? 'Der Code stimmt nicht. Er hat 20 Zeichen, Striche und Kleinschreibung sind egal.' : 'Die Finanzdaten konnten nicht geöffnet werden. Lade die App neu und versuche es noch einmal.');
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="stack" noValidate onSubmit={(e) => void unlock(e)}>
+      <Field label="Code">
+        <input className="input" value={code} aria-invalid={!!error} autoCapitalize="characters" autoCorrect="off" autoComplete="off" spellCheck={false} enterKeyHint="done" maxLength={40}
+          onChange={(e) => { setCode(e.target.value); setError(''); }} />
+      </Field>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn primary" disabled={busy || !code.trim()}><LockOpen size={18} />{busy ? 'Wird geöffnet …' : 'Finanzdaten freischalten'}</button>
+    </form>
+  );
+}
+
 function ImportSeed() {
   const today = useToday();
   const load = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -37,16 +81,7 @@ function ImportSeed() {
     e.target.value = '';
     if (!file) return;
     try {
-      const seed = seedFile.parse(JSON.parse(await file.text()));
-      const s = financeSeed(seed, today);
-      const { settings } = getData().settings;
-      commit(
-        ...Object.values(s.fixedItems).map((r) => put('fixedItems', r)),
-        ...Object.values(s.budgets).map((r) => put('budgets', r)),
-        ...Object.values(s.proposals).map((r) => put('proposals', r)),
-        ...(seed.userName && !settings.userName ? [put('settings', { ...settings, userName: seed.userName })] : []),
-      );
-      toast('Startdaten geladen');
+      applySeed(JSON.parse(await file.text()), today);
     } catch {
       toast('Das ist keine gültige Startdaten-Datei.', { error: true });
     }
@@ -54,8 +89,10 @@ function ImportSeed() {
   return (
     <Glass className="stack">
       <h2>Finanzplan einrichten</h2>
-      <p className="muted">Lade deine Startdaten-Datei (seed.json) oder lege Einnahmen, Ausgaben und Budgets selbst an.</p>
-      <label className="btn" style={{ position: 'relative' }}><FileUp size={18} />Startdaten laden<input type="file" className="sr" accept="application/json,.json" onChange={(e) => void load(e)} /></label>
+      <p className="muted">{vault ? 'Deine Finanzdaten sind verschlüsselt in der App enthalten. Gib einmal deinen Code ein, danach liegen sie auf diesem Gerät.' : 'Lade deine Startdaten-Datei (seed.json) oder lege Einnahmen, Ausgaben und Budgets selbst an.'}</p>
+      {vault && <UnlockSeed vault={vault} />}
+      {vault && <p className="muted small">Du kannst stattdessen eine Startdaten-Datei laden oder alles selbst anlegen.</p>}
+      <label className={`btn ${vault ? 'small' : ''}`} style={{ position: 'relative' }}><FileUp size={18} />Startdaten laden<input type="file" className="sr" accept="application/json,.json" onChange={(e) => void load(e)} /></label>
     </Glass>
   );
 }
@@ -71,7 +108,7 @@ export function Overview() {
   const link = <a className="neon small" href={href('finanzen', 'kontostand')}>Kontostand eintragen</a>;
   return (
     <div className="stack" style={{ gap: 'var(--gap)' }}>
-      {!data.fixedItems.length && !data.budgets.length && <ImportSeed />}
+      {!data.fixedItems.length && <ImportSeed />}
       {!state && proposals.length > 0 && <BalanceProposal />}
       <p className="muted small row"><Info size={16} aria-hidden="true" />{month === monthOf(today) ? `Planwerte für ${formatMonth(month)}` : `Dein Plan beginnt im ${formatMonth(month)}. Gezeigt werden die Planwerte dieses Monats.`}</p>
       <div className="tiles many">

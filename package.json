@@ -14,6 +14,7 @@
     "build": "tsc --noEmit && vite build && node scripts/check-public.mjs",
     "build:privat": "tsc --noEmit && vite build --mode privat --outDir dist-privat",
     "preview": "vite preview",
+    "startdaten": "node scripts/lock-seed.mjs",
     "icons": "node scripts/icons.mjs",
     "ios:sync": "npm run build:privat && cap sync ios",
     "ios:open": "cap open ios"

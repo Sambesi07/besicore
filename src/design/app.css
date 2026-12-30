@@ -6,6 +6,7 @@ html {
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   scrollbar-color: var(--line) transparent;
+  scroll-padding: calc(var(--safe-t) + 60px) 0 calc(var(--nav-h) + var(--safe-b) + 12px);
 }
 body {
   margin: 0; min-height: 100dvh; color: var(--text); font-family: var(--font);
@@ -81,10 +82,16 @@ button:disabled { cursor: default; }
 /* ---------- Rahmen und Navigation ---------- */
 .shell { min-height: 100dvh; }
 .side { display: none; }
+/* Deckend und „sticky“: iOS übernimmt daraus die Farbe der Statusleiste, statt sie weichzuzeichnen.
+ * Liegt die App unter der Statusleiste, scrollt das Logo weg und nur die Fläche hinter der Uhr (`.shell::before`) bleibt stehen. */
+.shell::before { content: ''; position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--safe-t); background-color: var(--bg); pointer-events: none; }
 .topbar {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: calc(12px + var(--safe-t)) calc(var(--page) + var(--safe-r)) 4px calc(var(--page) + var(--safe-l));
+  position: sticky; z-index: 9; top: calc(-1 * min(var(--clear-t) + 48px, var(--safe-t) * 10));
+  display: flex; align-items: center; justify-content: space-between; background-color: var(--bg);
+  padding: max(12px, var(--clear-t)) calc(var(--page) + var(--safe-r)) 4px calc(var(--page) + var(--safe-l));
 }
+.topbar::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 12px; pointer-events: none; background: linear-gradient(var(--bg), transparent); }
+.topbar a { display: flex; }
 .logo { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 19px; letter-spacing: 0.045em; }
 .logo svg { width: 28px; height: 30px; }
 .logo span span { color: var(--neon); }

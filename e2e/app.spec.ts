@@ -554,3 +554,22 @@ test('Installationshinweis fehlt auf dem PC und in der installierten App', async
   await expect(page.locator('h1')).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Installation' })).toHaveCount(0);
 });
+
+test('Kopfbereich: Logo liegt unter dem weichgezeichneten iPhone-Rand', async ({ page }) => {
+  await open(page);
+  const bar = page.locator('.topbar'), logo = bar.locator('.logo svg');
+  const box = async (l: typeof bar) => (await l.boundingBox())!;
+  // Neue Symbole: Die App beginnt unter der Statusleiste, das Logo bleibt beim Scrollen stehen
+  expect((await box(logo)).y).toBe(12);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(300);
+  expect((await box(bar)).y).toBe(0);
+  // Ältere Symbole: Die App liegt unter der Statusleiste (59 px), iOS zeichnet dort rund 105 px weich
+  await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { top: 59, bottom: 34 } } as never);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(async () => (await box(logo)).y).toBeGreaterThanOrEqual(105);
+  await page.evaluate(() => window.scrollTo(0, 600));
+  await expect.poll(async () => { const b = await box(logo); return b.y + b.height; }).toBeLessThanOrEqual(0);
+  expect(await page.locator('.shell').evaluate((e) => { const s = getComputedStyle(e, '::before'); return [s.position, s.height, s.backgroundColor]; })).toEqual(['fixed', '59px', 'rgb(8, 10, 9)']);
+  await expect(bar).toHaveCSS('background-color', 'rgb(8, 10, 9)');
+});

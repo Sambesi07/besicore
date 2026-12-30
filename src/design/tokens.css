@@ -40,6 +40,9 @@
   --font: 'Manrope Variable', system-ui, -apple-system, sans-serif;
 
   --safe-t: env(safe-area-inset-top, 0px);
+  /* iOS merkt sich die Art der Statusleiste beim Hinzufügen zum Home-Bildschirm. Ältere Symbole liegen noch unter
+   * der Leiste, dort zeichnet iOS ab Version 26 rund 105 px weich. Der Inhalt beginnt dann erst darunter. */
+  --clear-t: calc(var(--safe-t) * 1.8);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);

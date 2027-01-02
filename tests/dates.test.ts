@@ -1,3 +1,4 @@
+import { holidaysNRW, nextBankDay } from '../src/lib/dates';
 import { describe, expect, it } from 'vitest';
 import * as d from '../src/lib/dates';
 
@@ -51,5 +52,19 @@ describe('Datumslogik', () => {
   it('lehnt ungültige Daten ab', () => {
     expect(d.isISODate('2027-02-29')).toBe(false);
     expect(d.isISODate('2028-02-29')).toBe(true);
+  });
+});
+
+describe('Bankarbeitstage in NRW', () => {
+  it('kennt alle gesetzlichen Feiertage', () => {
+    expect([...holidaysNRW(2027)].sort()).toEqual([
+      '2027-01-01', '2027-03-26', '2027-03-29', '2027-05-01', '2027-05-06', '2027-05-17', '2027-05-27', '2027-10-03', '2027-11-01', '2027-12-25', '2027-12-26',
+    ]);
+    // Ostermontag in Jahren mit frühem und spätem Termin
+    for (const d of ['2024-04-01', '2025-04-21', '2026-04-06', '2038-04-26', '2035-03-26']) expect(holidaysNRW(+d.slice(0, 4)).has(d), d).toBe(true);
+  });
+  it('verschiebt auf den nächsten Werktag', () => {
+    const cases = [['2027-01-01', '2027-01-04'], ['2027-01-05', '2027-01-05'], ['2027-01-06', '2027-01-06'], ['2027-03-26', '2027-03-30'], ['2027-05-27', '2027-05-28'], ['2027-10-31', '2027-11-02'], ['2027-12-25', '2027-12-27'], ['2028-12-31', '2029-01-02']];
+    for (const [day, booked] of cases) expect(nextBankDay(day), day).toBe(booked);
   });
 });

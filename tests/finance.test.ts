@@ -122,7 +122,7 @@ describe('Kontostand ohne Doppelbuchungen', () => {
 
 describe('Prognose', () => {
   const rent = item({ amount: 50000, day: 3 });
-  const wage = item({ kind: 'income', amount: 200000, day: 28 });
+  const wage = item({ kind: 'income', amount: 200000, day: 20 });
   const base = () => fin({
     fixedItems: [rent, wage], budgets: [budget('fuel', '2027-01', 10000), budget('food', '2027-01', 20000)],
     balances: [balance('2027-01-01', '00:00', 100000)],
@@ -221,9 +221,9 @@ describe('Monatsvergleich', () => {
     expect(next).toBeNull();
   });
   it('nennt vor dem Start und im laufenden Monat, was als Nächstes fehlt', () => {
-    expect(run([], '2026-12-30')).toEqual({ done: [], next: { month: '2027-01', target: null } });
-    expect(run([dec], '2026-12-31')).toEqual({ done: [], next: { month: '2027-01', target: 180000 } });
-    expect(run([dec, jan], '2027-02-10').next).toEqual({ month: '2027-02', target: 251500 });
+    expect(run([], '2026-12-30')).toEqual({ done: [], next: { month: '2027-01', target: null, shifted: false } });
+    expect(run([dec], '2026-12-31')).toEqual({ done: [], next: { month: '2027-01', target: 180000, shifted: false } });
+    expect(run([dec, jan], '2027-02-10').next).toEqual({ month: '2027-02', target: 251500, shifted: false });
     expect(f.monthComparisons(fin({ balances: [dec] }), '2027-01-10')).toEqual({ done: [], next: null });
   });
   it('wertet 0:00 Uhr am 1. als Ende des Vormonats', () => {
@@ -255,8 +255,61 @@ describe('Monatsvergleich', () => {
     expect(f.balanceDue(fin({}), '2026-12-31')).toBeNull();
   });
   it('erinnert bis zum 3. an den Vormonat und überspringt danach die Lücke', () => {
-    expect(run([dec], '2027-02-03').next).toEqual({ month: '2027-01', target: 180000 });
-    expect(run([dec], '2027-02-04').next).toEqual({ month: '2027-02', target: null });
+    expect(run([dec], '2027-02-03').next).toEqual({ month: '2027-01', target: 180000, shifted: false });
+    expect(run([dec], '2027-02-04').next).toEqual({ month: '2027-02', target: null, shifted: false });
     expect(run([dec, feb], '2027-02-28').done).toEqual([]);
+  });
+});
+
+describe('Automatische Buchung', () => {
+  const rent = item({ amount: 70000, day: 1, startDate: '2027-01-01' });
+  const start = balance('2026-12-31', '20:00', 100000);
+  const on = (today: string, payments: ReturnType<typeof pay>[] = [], items = [rent]) => f.bookedPayments(items, payments, today);
+  const current = (today: string, payments: ReturnType<typeof pay>[] = [], balances = [start]) => f.balanceState(fin({ fixedItems: [rent], payments: on(today, payments), balances }))!.current;
+
+  it('bucht am Werktag, nach Feiertag und Wochenende erst am Montag', () => {
+    // 1. Januar 2027: Feiertag am Freitag, danach Wochenende
+    expect(on('2027-01-03')).toEqual([]);
+    expect(current('2027-01-03')).toBe(100000);
+    expect(on('2027-01-04')).toMatchObject([{ id: `${rent.id}:2027-01`, date: '2027-01-04', amount: 70000, auto: true }]);
+    expect(current('2027-01-04')).toBe(30000);
+    expect(on('2027-02-01').map((p) => p.date)).toEqual(['2027-01-04', '2027-02-01']);
+  });
+  it('holt nach, was bei geschlossener App fällig war, und zählt nichts doppelt', () => {
+    expect(current('2027-04-10')).toBe(100000 - 4 * 70000);
+    const evening = balance('2027-01-04', '20:00', 30000), before = balance('2027-01-03', '20:00', 100000);
+    expect(current('2027-01-04', [], [start, evening])).toBe(30000);
+    expect(current('2027-01-04', [], [start, before])).toBe(30000);
+  });
+  it('lässt Angaben von Hand Vorrang', () => {
+    const own = pay(rent, '2027-01', '2027-01-05', '12:00', { amount: 65000, status: 'booked' });
+    expect(on('2027-01-10', [own])).toEqual([own]);
+    expect(on('2027-01-10', [{ ...own, status: 'open' }])).toEqual([]);
+    const monthly = item({ day: null, startDate: '2027-01-01' });
+    expect(on('2027-03-01', [], [monthly])).toEqual([]);
+  });
+  it('ersetzt frühere Bestätigungen auf buchungsfreie Tage durch den echten Buchungstag', () => {
+    const early = pay(rent, '2027-01', '2027-01-01');
+    expect(on('2027-01-02', [early])).toEqual([]);
+    expect(on('2027-01-04', [early])).toMatchObject([{ date: '2027-01-04', auto: true }]);
+    const other = { ...early, amount: 1 }, known = { ...early, balanceOverride: { balanceId: start.id, included: true } };
+    expect(on('2027-01-02', [other])).toEqual([other]);
+    expect(on('2027-01-02', [known])).toEqual([known]);
+    expect(on('2027-01-02', [{ ...early, status: 'booked' }])).toHaveLength(1);
+  });
+  it('achtet auf Beginn, Ende und Betragsänderung', () => {
+    const loan = item({ amount: 1000, day: 15, startDate: '2027-02-01', endDate: '2027-04-30' });
+    loan.amounts = f.withAmountFrom(loan.amounts, '2027-03', 1500);
+    expect(on('2027-12-31', [], [loan]).map((p) => [p.date, p.amount])).toEqual([['2027-02-15', 1000], ['2027-03-15', 1500], ['2027-04-15', 1500]]);
+  });
+  it('rechnet am Monatsende verschobene Zahlungen in Prognose und Vergleich zum Folgemonat', () => {
+    // 31. Januar 2027 ist ein Sonntag, gebucht wird am 1. Februar
+    const late = item({ amount: 10000, day: 31, startDate: '2027-01-01', endDate: '2027-01-31' });
+    const d = (today: string, balances = [start]) => fin({ fixedItems: [late], payments: on(today, [], [late]), balances });
+    const r = f.forecast(d('2027-01-15'), '2027-01-15')!;
+    expect(r.months.slice(0, 3).map((m) => m.end)).toEqual([100000, 90000, 90000]);
+    expect(f.forecast(d('2027-02-01'), '2027-02-01')).toMatchObject({ overdue: [], months: [{ start: 90000, openFixed: 0, end: 90000 }, ...Array(12).fill({ end: 90000 })] });
+    const end = balance('2027-01-31', '20:00', 100000);
+    expect(f.monthComparisons(d('2027-01-31', [start, end]), '2027-01-31').done[0]).toMatchObject({ planned: 0, difference: 0, shifted: true });
   });
 });

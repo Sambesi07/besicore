@@ -9,7 +9,7 @@ import { useFinance } from '../../state/store';
 export const comparisonText = (difference: number) =>
   difference < 0 ? 'mehr ausgegeben als geplant' : difference > 0 ? 'weniger ausgegeben als geplant' : 'Genau im Plan';
 
-function Next({ month, target }: NextComparison) {
+function Next({ month, target }: Omit<NextComparison, 'shifted'>) {
   const today = useToday(), before = addMonths(month, -1);
   if (target !== null) {
     return <p className="muted small">{today > monthEnd(month) ? `Für ${formatMonth(month)} fehlt noch dein Kontostand vom ${formatDate(monthEnd(month))}.` : `Nächster Vergleich: Trag am ${formatDate(monthEnd(month))} deinen Kontostand ein.`} Nach Plan wären es dann <b className="num">{formatEuro(target)}</b>.</p>;
@@ -60,6 +60,7 @@ export function ComparisonCard() {
         </table>
       )}
       {done.length > 0 && <p className="muted small" style={{ marginTop: 10 }}>Verglichen wird, was auf dem Konto wirklich passiert ist. Auch ungeplante Einnahmen und früher oder später gebuchte Zahlungen verändern den Unterschied.</p>}
+      {(next?.shifted || done.some((c) => c.shifted)) && <p className="muted small" style={{ marginTop: 10 }}>Zahlungen vom Monatsende, die auf ein Wochenende oder einen Feiertag fallen, zählen hier zum Folgemonat.</p>}
     </Card>
   );
 }

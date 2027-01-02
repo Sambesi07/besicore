@@ -347,9 +347,9 @@ test('Fixe Posten: Tag 31 im Februar, Betrag ab Monat, löschen', async ({ page 
   await page.getByRole('textbox', { name: 'Abbuchungstag' }).fill('31');
   await page.getByRole('button', { name: 'Speichern' }).click();
   const list = card(page, 'Fixe Ausgaben');
-  await expect(list).toContainText('Abbuchung am 31.01.2027');
+  await expect(list).toContainText('Abbuchung am Mo, 01.02.2027 statt 31.01.');
   await page.getByRole('button', { name: 'Monat vor' }).click();
-  await expect(list).toContainText('Abbuchung am 28.02.2027');
+  await expect(list).toContainText('Abbuchung am Mo, 01.03.2027 statt 28.02.');
   await page.getByRole('button', { name: 'Monat vor' }).click();
   await expect(list).not.toContainText('Ratenzahlung');
   await expect(card(page, 'Nicht aktiv im März 2027')).toContainText('Ratenzahlung');
@@ -373,8 +373,8 @@ test('Fehlende Buchungstage gesammelt eintragen', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Speichern' })).toBeDisabled();
   await page.getByLabel('Abbuchungstag Miete').fill('3');
   await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(card(page, 'Fixe Ausgaben')).toContainText('Abbuchung am 03.01.2027');
-  await expect(page.getByRole('button', { name: /Miete: Offen/ })).toBeVisible();
+  await expect(card(page, 'Fixe Ausgaben')).toContainText('Automatisch gebucht am 04.01.2027'); // der 3. ist ein Sonntag
+  await expect(page.getByRole('button', { name: /Miete: Abgebucht/ })).toBeVisible();
   await expect(card(page, 'Abbuchungstag einstellen')).toContainText('Bei 1 Posten');
 });
 
@@ -702,4 +702,44 @@ test('Erinnerung an den Kontostand am Monatsletzten', async ({ page, request }) 
   const ics = await (await request.get('/kontostand-erinnerung.ics')).text();
   expect(ics).toContain('\r\nRRULE:FREQ=MONTHLY;BYMONTHDAY=-1\r\n');
   expect(ics).toContain('\r\nBEGIN:VALARM\r\n');
+});
+
+test('Fixe Posten buchen sich selbst, nach Feiertag und Wochenende am nächsten Werktag', async ({ page }) => {
+  await open(page, 'finanzen/uebersicht', '2027-01-02T10:00:00Z'); // Samstag nach Neujahr
+  const tile = (name: string) => page.locator('.tile', { hasText: name }).locator('strong');
+  const at = async (time: string) => { await settle(page); await page.clock.setSystemTime(new Date(time)); await page.reload(); };
+  await page.getByRole('button', { name: 'Bestätigen', exact: true }).click();
+  await go(page, 'finanzen/ausgaben');
+  await page.getByRole('button', { name: 'Tage eintragen' }).click();
+  await page.getByLabel('Abbuchungstag Miete').fill('1');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  const list = card(page, 'Fixe Ausgaben');
+  await expect(list).toContainText('Abbuchung am Mo, 04.01.2027 statt 01.01.');
+  await go(page, 'finanzen/uebersicht');
+  await expect(tile('Aktueller Kontostand')).toHaveText(text('1.000,00 €'));
+
+  await at('2027-01-04T07:00:00Z');
+  await expect(tile('Aktueller Kontostand')).toHaveText(text('300,00 €'));
+  await expect(tile('Prognose Ende Januar')).toHaveText(text('1.775,00 €'));
+  await go(page, 'finanzen/ausgaben');
+  await expect(list).toContainText('Automatisch gebucht am 04.01.2027');
+
+  // Doch nicht abgebucht: offen halten und wieder der Automatik überlassen
+  await page.getByRole('button', { name: /Miete: Abgebucht/ }).click();
+  await page.getByRole('button', { name: 'Auf offen setzen' }).click();
+  await expect(list).toContainText('Auf offen gesetzt');
+  await settle(page);
+  await page.reload();
+  await expect(list).toContainText('Auf offen gesetzt');
+  await expect(card(page, 'Bestätigung nötig')).toBeVisible();
+  await page.getByRole('button', { name: /Miete: Offen/ }).click();
+  await page.getByRole('button', { name: 'Automatisch buchen' }).click();
+  await expect(list).toContainText('Automatisch gebucht am 04.01.2027');
+
+  // Gelöschter Posten: Die gebuchte Zahlung bleibt im Kontostand
+  await list.getByRole('button', { name: /^Miete/ }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+  await go(page, 'finanzen/uebersicht');
+  await expect(tile('Aktueller Kontostand')).toHaveText(text('300,00 €'));
 });

@@ -85,6 +85,41 @@ export const monthDays = (m: MonthKey): ISODate[] =>
 /** Tag im Monat; in kürzeren Monaten der letzte Kalendertag. */
 export const clampedDay = (m: MonthKey, day: number): ISODate => `${m}-${pad(Math.min(day, daysInMonth(m)))}`;
 
+/* ---------- Bankarbeitstage ---------- */
+
+/** Ostersonntag (gregorianisch, Verfahren nach Meeus/Jones/Butcher) */
+function easterSunday(year: number): ISODate {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;
+  const g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+  return `${year}-${pad(Math.floor(n / 31))}-${pad((n % 31) + 1)}`;
+}
+
+const holidayCache = new Map<number, Set<ISODate>>();
+/** Gesetzliche Feiertage in Nordrhein-Westfalen */
+export function holidaysNRW(year: number): Set<ISODate> {
+  let days = holidayCache.get(year);
+  if (!days) {
+    const easter = easterSunday(year);
+    days = new Set([
+      ...['01-01', '05-01', '10-03', '11-01', '12-25', '12-26'].map((d) => `${year}-${d}`),
+      // Karfreitag, Ostermontag, Christi Himmelfahrt, Pfingstmontag, Fronleichnam
+      ...[-2, 1, 39, 50, 60].map((n) => addDays(easter, n)),
+    ]);
+    holidayCache.set(year, days);
+  }
+  return days;
+}
+
+/** Montag bis Freitag, kein Feiertag in NRW */
+export const isBankDay = (d: ISODate): boolean => weekday(d) < 5 && !holidaysNRW(+d.slice(0, 4)).has(d);
+/** Der Tag selbst oder der nächste Bankarbeitstag danach */
+export function nextBankDay(d: ISODate): ISODate {
+  let day = d;
+  while (!isBankDay(day)) day = addDays(day, 1);
+  return day;
+}
+
 export const formatDate = (d: ISODate): string => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 export const formatDateShort = (d: ISODate): string => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
 export const formatDateLong = (d: ISODate): string => `${+d.slice(8, 10)}. ${MONTHS[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;

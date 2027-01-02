@@ -61,7 +61,8 @@ Ein vergangener Tag ohne Eintrag zählt bei Hüfte und Schulter & Nacken als „
 - **Tagesbudget:** `floor(Budget × Tag / Tage) − floor(Budget × (Tag − 1) / Tage)`. Die Summe ergibt immer exakt das Monatsbudget.
 - **Wochenbudget:** Summe der Tagesbudgets von Montag bis Sonntag. Am Monatsende wird die Woche geteilt, ab dem 1. gilt das neue Monatsbudget. Rest oder Überzug wird nicht übertragen. Alle Abschnitte eines Monats ergeben genau das Monatsbudget.
 - **Kontostand:** zuletzt bestätigter Stand plus Buchungen danach. Eine Buchung gilt als enthalten, wenn sie vor dem Tag des Stands liegt oder am selben Tag vorher erfasst wurde. In jeder Buchung lässt sich das ändern.
-- **Offene Zahlungen:** bleiben eingeplant, bis sie bestätigt sind, auch aus Vormonaten. Monate vor dem ersten bestätigten Kontostand zählen nicht.
+- **Fixe Posten:** werden am eingestellten Tag automatisch gebucht, am Wochenende und an gesetzlichen Feiertagen in NRW am nächsten Werktag. Angaben von Hand haben Vorrang. Ohne Tag bestätigt man jede Zahlung selbst.
+- **Offene Zahlungen:** ohne Tag oder auf offen gesetzt, bleiben eingeplant, bis sie bestätigt sind, auch aus Vormonaten. Monate vor dem ersten bestätigten Kontostand zählen nicht.
 - **Prognose:** Kontostand plus offene Einnahmen minus offene fixe Ausgaben minus Restbudgets (je Kategorie mindestens 0 €), danach zwölf Monate aufeinander aufbauend.
 - **Kontostand mit Datum in einem späteren Monat:** bleibt bis dahin unverändert, gerechnet wird ab diesem Monat.
 

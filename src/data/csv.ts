@@ -3,7 +3,7 @@ import { CATEGORY_LABEL, LOG_META } from '../features/labels';
 import { formatDate, formatInstant, formatMonth, type ISODate } from '../lib/dates';
 import { areaNames, AUTO_STATUS, autoDates } from '../lib/logs';
 import { centsToInput } from '../lib/money';
-import { forecast, itemAmount } from '../lib/finance';
+import { bookedPayments, forecast, itemAmount } from '../lib/finance';
 
 type Cell = string | number | null | undefined;
 
@@ -17,6 +17,7 @@ export function toCSV(rows: Cell[][]): string {
   return '\uFEFF' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
 }
 
+const booked = (d: Data, today: string) => bookedPayments(Object.values(d.fixedItems), Object.values(d.payments), today);
 const byDate = <T extends { date: string }>(a: T, b: T) => a.date.localeCompare(b.date);
 
 export const CSV_EXPORTS: { id: string; label: string; build: (d: Data, today: ISODate) => Cell[][] }[] = [
@@ -40,10 +41,10 @@ export const CSV_EXPORTS: { id: string; label: string; build: (d: Data, today: I
     ],
   },
   {
-    id: 'zahlungen', label: 'Bestätigte Zahlungen',
-    build: (d) => [
+    id: 'zahlungen', label: 'Gebuchte Zahlungen',
+    build: (d, today) => [
       ['Monat', 'Art', 'Bezeichnung', 'Betrag (EUR)', 'Gebucht am'],
-      ...Object.values(d.payments).sort(byDate).map((p) => [
+      ...booked(d, today).sort(byDate).map((p) => [
         formatMonth(p.month), p.kind === 'income' ? 'Einnahme' : 'Ausgabe', p.name, centsToInput(p.amount), formatDate(p.date),
       ]),
     ],
@@ -62,7 +63,7 @@ export const CSV_EXPORTS: { id: string; label: string; build: (d: Data, today: I
     build: (d, today) => [
       ['Monat', 'Prognostizierter Kontostand (EUR)'],
       ...(forecast({
-        fixedItems: Object.values(d.fixedItems), payments: Object.values(d.payments), budgets: Object.values(d.budgets),
+        fixedItems: Object.values(d.fixedItems), payments: booked(d, today), budgets: Object.values(d.budgets),
         expenses: Object.values(d.expenses), balances: Object.values(d.balances),
       }, today)?.months.map((m) => [formatMonth(m.month), centsToInput(m.end)]) ?? []),
     ],

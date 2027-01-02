@@ -5,13 +5,17 @@ import type { Balance, Budget, Expense, ExpenseCategory, FixedItem, Payment } fr
 import { EXPENSE_CATEGORIES } from '../data/schema';
 import type { Cents } from './money';
 import {
-  addMonths, berlinParts, budgetWeek, clampedDay, daysInMonth, diffDays, monthEnd, monthOf, monthStart,
+  addMonths, berlinParts, berlinToInstant, budgetWeek, clampedDay, daysInMonth, diffDays, isBankDay, monthEnd, monthOf, monthStart, nextBankDay,
   type ISODate, type MonthKey,
 } from './dates';
 
+/** `auto`: von der App am Buchungstag gebucht, nicht gespeichert */
+export type BookedPayment = Payment & { auto?: boolean };
+
 export interface FinanceData {
   fixedItems: FixedItem[];
-  payments: Payment[];
+  /** Gebuchte Zahlungen aus `bookedPayments` */
+  payments: BookedPayment[];
   budgets: Budget[];
   expenses: Expense[];
   balances: Balance[];
@@ -66,9 +70,15 @@ export const totalUsage = (list: BudgetUsage[]): BudgetUsage =>
 
 /* ---------- Fixe Einnahmen und Ausgaben ---------- */
 
-/** Buchungstermin im Monat oder null, solange kein Tag eingestellt ist. */
+/** Eingestellter Tag im Monat oder null, solange keiner eingestellt ist. */
 export const dueDate = (item: Pick<FixedItem, 'day'>, month: MonthKey): ISODate | null =>
   item.day === null ? null : clampedDay(month, item.day);
+
+/** Tag, an dem die Bank bucht: Wochenenden und Feiertage in NRW verschieben auf den nächsten Werktag, auch in den Folgemonat. */
+export function bookingDate(item: Pick<FixedItem, 'day'>, month: MonthKey): ISODate | null {
+  const due = dueDate(item, month);
+  return due && nextBankDay(due);
+}
 
 /** Fällt in diesem Monat eine Zahlung an? Ohne Buchungstag zählt der ganze Monat von Start- bis Enddatum. */
 export function isActive(item: FixedItem, month: MonthKey): boolean {
@@ -93,6 +103,33 @@ export const paymentId = (itemId: string, month: MonthKey) => `${itemId}:${month
 export const plannedFixed = (items: FixedItem[], kind: FixedItem['kind'], month: MonthKey): Cents =>
   sum(items.filter((i) => i.kind === kind && isActive(i, month)).map((i) => itemAmount(i, month)));
 
+/**
+ * Alle Zahlungen, die bis heute gebucht sind: Angaben von Hand und automatisch jeder Posten, dessen Buchungstag erreicht ist.
+ * Die Bank bucht früh am Tag, ein am selben Tag eingetragener Kontostand enthält die Buchung also schon.
+ */
+export function bookedPayments(items: FixedItem[], payments: Payment[], today: ISODate): BookedPayment[] {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const settled = new Set<string>(), out: BookedPayment[] = [];
+  for (const p of payments) {
+    const item = byId.get(p.itemId);
+    // Frühere Bestätigung auf einen Tag, an dem die Bank nichts bucht: der echte Buchungstag gilt
+    if (!p.status && !p.balanceOverride && item && item.day !== null && !isBankDay(p.date) && p.amount === itemAmount(item, p.month)) continue;
+    settled.add(p.id);
+    if (p.status !== 'open') out.push(p);
+  }
+  for (const item of items) {
+    for (let month = monthOf(item.startDate); month <= monthOf(today); month = addMonths(month, 1)) {
+      const date = bookingDate(item, month);
+      if (!date) break;
+      const id = paymentId(item.id, month);
+      if (date > today || settled.has(id) || !isActive(item, month)) continue;
+      const at = berlinToInstant(date, '00:01');
+      out.push({ id, updatedAt: at, itemId: item.id, month, kind: item.kind, name: item.name, amount: itemAmount(item, month), date, confirmedAt: at, balanceOverride: null, auto: true });
+    }
+  }
+  return out;
+}
+
 export interface MonthPlan { income: Cents; fixed: Cents; variable: Cents; total: Cents; surplus: Cents }
 
 export function monthPlan(d: Pick<FinanceData, 'fixedItems' | 'budgets'>, month: MonthKey): MonthPlan {
@@ -109,6 +146,14 @@ export function monthPlan(d: Pick<FinanceData, 'fixedItems' | 'budgets'>, month:
 export function planMonth(items: FixedItem[], current: MonthKey): MonthKey {
   if (!items.length || items.some((i) => monthOf(i.startDate) <= current)) return current;
   return items.map((i) => monthOf(i.startDate)).sort()[0];
+}
+
+/** Geplanter Überschuss nach echten Buchungstagen: Was die Bank erst im Folgemonat bucht, zählt dort. */
+export function bookedSurplus(d: Pick<FinanceData, 'fixedItems' | 'budgets'>, month: MonthKey): Cents {
+  const fixed = [addMonths(month, -1), month].flatMap((m) => d.fixedItems
+    .filter((i) => isActive(i, m) && monthOf(bookingDate(i, m) ?? monthStart(m)) === month)
+    .map((i) => (i.kind === 'income' ? itemAmount(i, m) : -itemAmount(i, m))));
+  return sum(fixed) - totalMonthBudget(d.budgets, month);
 }
 
 /* ---------- Kontostand ---------- */
@@ -190,29 +235,32 @@ export interface MonthComparison {
   planned: Cents; actual: Cents;
   /** Positiv: weniger ausgegeben als geplant. Negativ: mehr ausgegeben. */
   difference: Cents;
+  /** Buchungen vom Monatsende sind in den oder aus dem Nachbarmonat gerutscht. */
+  shifted: boolean;
 }
 /** Der Monat, dessen Kontostand als Nächstes fehlt. Ohne Startwert ist noch kein Zielwert bekannt. */
-export interface NextComparison { month: MonthKey; target: Cents | null }
+export interface NextComparison { month: MonthKey; target: Cents | null; shifted: boolean }
 
 /** Vergleicht je Monat den geplanten Überschuss mit der Veränderung des Kontostands von Monatsende zu Monatsende. */
 export function monthComparisons(d: Pick<FinanceData, 'fixedItems' | 'budgets' | 'balances'>, today: ISODate): { done: MonthComparison[]; next: NextComparison | null } {
   const current = monthOf(today), done: MonthComparison[] = [];
+  const plan = (m: MonthKey) => { const planned = bookedSurplus(d, m); return { planned, shifted: planned !== monthPlan(d, m).surplus }; };
   if (!d.fixedItems.length) return { done, next: null };
   const closing = (m: MonthKey) => closingBalance(d.balances, m, today);
   const first = d.balances.map((b) => monthOf(berlinParts(b.at).date)).sort()[0] ?? current;
   for (let month = first; month <= current; month = addMonths(month, 1)) {
     const start = closing(addMonths(month, -1)), end = closing(month);
     if (!start || !end || !d.fixedItems.some((i) => isActive(i, month))) continue;
-    const planned = monthPlan(d, month).surplus, actual = end.amount - start.amount;
-    done.unshift({ month, start, end, planned, actual, difference: actual - planned });
+    const { planned, shifted } = plan(month), actual = end.amount - start.amount;
+    done.unshift({ month, start, end, planned, actual, difference: actual - planned, shifted });
   }
   // Bis zum 3. lässt sich der Vormonat noch nachtragen
   const previous = addMonths(current, -1);
   const late = +today.slice(8, 10) <= CLOSING_DAYS && !closing(previous) && closing(addMonths(previous, -1)) && d.fixedItems.some((i) => isActive(i, previous));
   const month = late ? previous : planMonth(d.fixedItems, current);
   if (closing(month)) return { done, next: null };
-  const start = closing(addMonths(month, -1));
-  return { done, next: { month, target: start ? start.amount + monthPlan(d, month).surplus : null } };
+  const start = closing(addMonths(month, -1)), { planned, shifted } = plan(month);
+  return { done, next: { month, target: start ? start.amount + planned : null, shifted } };
 }
 
 /**
@@ -228,18 +276,23 @@ export function balanceDue(d: Pick<FinanceData, 'fixedItems' | 'balances'>, toda
 
 /* ---------- Prognose ---------- */
 
+/** `due`: Tag, an dem die Bank bucht */
 export interface OpenPayment { item: FixedItem; month: MonthKey; amount: Cents; due: ISODate | null }
 
-/** Aktive, noch nicht bestätigte Zahlungen eines Monats. */
+/** Aktive, noch nicht gebuchte Zahlungen eines Monats. */
 export function openPayments(d: Pick<FinanceData, 'fixedItems' | 'payments'>, month: MonthKey): OpenPayment[] {
   const paid = new Set(d.payments.map((p) => paymentId(p.itemId, p.month)));
   return d.fixedItems
     .filter((i) => isActive(i, month) && !paid.has(paymentId(i.id, month)))
-    .map((item) => ({ item, month, amount: itemAmount(item, month), due: dueDate(item, month) }));
+    .map((item) => ({ item, month, amount: itemAmount(item, month), due: bookingDate(item, month) }));
 }
 
+/** Offene Zahlungen, die in diesem Monat auf dem Konto landen, auch verschobene aus dem Vormonat. */
+const openWithin = (d: Pick<FinanceData, 'fixedItems' | 'payments'>, month: MonthKey): OpenPayment[] =>
+  [addMonths(month, -1), month].flatMap((m) => openPayments(d, m)).filter((o) => (o.due ? monthOf(o.due) : o.month) === month);
+
 /**
- * Offene Zahlungen aus Monaten vor `month`. Sie gelten nie automatisch als erledigt.
+ * Offene Zahlungen aus Monaten vor `month`: ohne festen Tag oder bewusst offen gelassen.
  * Monate vor dem ersten bestätigten Kontostand zählen nicht: sie stecken dort bereits drin.
  */
 export function overduePayments(d: Pick<FinanceData, 'fixedItems' | 'payments' | 'balances'>, month: MonthKey): OpenPayment[] {
@@ -247,7 +300,7 @@ export function overduePayments(d: Pick<FinanceData, 'fixedItems' | 'payments' |
   const result: OpenPayment[] = [];
   let m = d.balances.map((b) => monthOf(berlinParts(b.at).date)).sort()[0];
   for (; m < month; m = addMonths(m, 1)) result.push(...openPayments(d, m));
-  return result;
+  return result.filter((o) => !o.due || monthOf(o.due) < month);
 }
 
 export interface MonthForecast {
@@ -291,7 +344,7 @@ export function forecast(d: FinanceData, today: ISODate, following = 12): Foreca
       months.push({ month, start, openIncome: 0, openFixed: 0, openVariable: 0, end: start });
       continue;
     }
-    const open = month === baseMonth ? [...overdue, ...openPayments(d, month)] : openPayments(d, month);
+    const open = month === baseMonth ? [...overdue, ...openWithin(d, month)] : openWithin(d, month);
     const openIncome = openSum(open, 'income');
     const openFixed = openSum(open, 'expense');
     const openVariable = remainingVariable(d, month);

@@ -122,7 +122,7 @@ export function confirmPayments(
   const confirmedAt = new Date().toISOString();
   return list.map((o) => put('payments', {
     id: paymentId(o.item.id, o.month), itemId: o.item.id, month: o.month, kind: o.item.kind, name: o.item.name,
-    amount: o.amount, date: dateFor(o), confirmedAt, balanceOverride: override,
+    amount: o.amount, date: dateFor(o), confirmedAt, balanceOverride: override, status: 'booked' as const,
   }));
 }
 

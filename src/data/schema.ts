@@ -136,7 +136,10 @@ const fixedItem = z.object({
 
 const balanceOverride = z.object({ balanceId: id, included: z.boolean() }).nullable();
 
-/** Bestätigte Monatszahlung. Kein Datensatz = offen. Name und Art bleiben auch nach dem Löschen des Postens erhalten. */
+/**
+ * Angabe von Hand zu einer Monatszahlung. Ohne Datensatz bucht die App am Buchungstag selbst (`bookedPayments`).
+ * Name und Art bleiben auch nach dem Löschen des Postens erhalten.
+ */
 const payment = z.object({
   ...base,
   itemId: id,
@@ -147,6 +150,8 @@ const payment = z.object({
   date,
   confirmedAt: instant,
   balanceOverride,
+  /** `open`: bewusst nicht gebucht. Fehlt bei Bestätigungen aus der Zeit vor der automatischen Buchung. */
+  status: z.enum(['booked', 'open']).optional(),
 });
 
 /** Variables Monatsbudget, gültig ab Monat. */

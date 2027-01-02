@@ -2,9 +2,9 @@ import { AlertCircle, CalendarClock, Check, CheckCheck, Plus, Trash2 } from 'luc
 import { useState } from 'react';
 import { Card, CheckRow, Chip, Confirm, DateInput, Euro, Field, MoneyInput, moneyText, MonthStepper, readMoney, Sheet, Tile, useForm } from '../../components/ui';
 import type { FixedItem } from '../../data/schema';
-import { addMonths, formatDate, formatMonth, monthEnd, monthOf, monthStart, type ISODate, type MonthKey } from '../../lib/dates';
+import { addMonths, formatDate, formatDateShort, formatMonth, formatWeekdayDate, monthEnd, monthOf, monthStart, type ISODate, type MonthKey } from '../../lib/dates';
 import {
-  dueDate, isActive, itemAmount, latestBalance, openPayments, overduePayments, paymentId, plannedFixed, planMonth, withAmountFrom, type OpenPayment,
+  bookingDate, dueDate, isActive, isIncluded, itemAmount, latestBalance, openPayments, overduePayments, paymentId, plannedFixed, planMonth, withAmountFrom, type OpenPayment,
 } from '../../lib/finance';
 import { formatEuro } from '../../lib/money';
 import { confirmPayments } from '../../state/actions';
@@ -18,11 +18,14 @@ const TEXT = {
   income: { title: 'Fixe Einnahmen', add: 'Einnahme anlegen', day: 'Zahlungstag', due: 'Eingang am', paid: 'Erhalten', one: 'Fixe Einnahme' },
 } as const;
 
+const RULE = 'Gebucht wird automatisch an diesem Tag. Fällt er auf ein Wochenende oder einen Feiertag in NRW, gilt der nächste Werktag.';
+
 export function FixedSection({ kind }: { kind: FixedItem['kind'] }) {
   const t = TEXT[kind];
   const today = useToday();
   const data = useFinance();
-  const payments = useStore((s) => s.data.payments);
+  const payments = new Map(data.payments.map((p) => [p.id, p]));
+  const held = useStore((s) => s.data.payments);
   const items = data.fixedItems.filter((i) => i.kind === kind).sort((a, b) => a.order - b.order);
   const [month, setMonth] = useState<MonthKey>(() => planMonth(data.fixedItems, monthOf(today)));
   const [edit, setEdit] = useState<FixedItem | 'new' | null>(null);
@@ -36,6 +39,7 @@ export function FixedSection({ kind }: { kind: FixedItem['kind'] }) {
   const openTotal = open.reduce((s, o) => s + o.amount, 0);
   const planned = plannedFixed(data.fixedItems, kind, month);
   const overdue = overduePayments(data, monthOf(today)).filter((o) => o.item.kind === kind);
+  // Ohne festen Tag oder bewusst offen gelassen, alles andere bucht die App selbst
   const due = [...overdue.filter((o) => o.month !== month), ...open.filter((o) => month <= monthOf(today) && (!o.due || o.due <= today))];
 
   return (
@@ -45,13 +49,16 @@ export function FixedSection({ kind }: { kind: FixedItem['kind'] }) {
           <MonthStepper value={month} onChange={setMonth} />
           <ul className="list" style={{ marginTop: 8 }}>
             {active.map((i) => {
-              const p = payments[paymentId(i.id, month)];
-              const d = dueDate(i, month);
+              const p = payments.get(paymentId(i.id, month));
+              const d = bookingDate(i, month), day = dueDate(i, month);
+              const status = p ? `${p.auto ? 'Automatisch gebucht' : 'Gebucht'} am ${formatDate(p.date)}${p.amount !== itemAmount(i, month) ? ` mit ${formatEuro(p.amount)}` : ''}`
+                : held[paymentId(i.id, month)]?.status === 'open' ? 'Auf offen gesetzt, wird nicht automatisch gebucht'
+                  : d ? `${t.due} ${formatWeekdayDate(d)}${d !== day ? ` statt ${formatDateShort(day!)}` : ''}` : `${t.day} fehlt`;
               return (
                 <li key={i.id}>
                   <button type="button" className="list-main" onClick={() => setEdit(i)}>
                     <span className="row between"><span className="title break">{i.name}</span><b className="num">{formatEuro(itemAmount(i, month))}</b></span>
-                    <small>{p ? `Gebucht am ${formatDate(p.date)}${p.amount !== itemAmount(i, month) ? ` mit ${formatEuro(p.amount)}` : ''}` : d ? `${t.due} ${formatDate(d)}` : `${t.day} fehlt`}{!i.endConfirmed && ', Ende bestätigen'}</small>
+                    <small>{status}{!i.endConfirmed && ', Ende bestätigen'}</small>
                   </button>
                   <button type="button" className="chip" style={{ minWidth: 96, padding: '0 10px' }} aria-pressed={!!p} aria-label={`${i.name}: ${p ? t.paid : 'Offen'}, Status ändern`} onClick={() => setPay(i)}>
                     {p && <Check size={15} strokeWidth={2.6} />}{p ? t.paid : 'Offen'}
@@ -78,7 +85,7 @@ export function FixedSection({ kind }: { kind: FixedItem['kind'] }) {
         {due.length > 0 && (
           <Card title="Bestätigung nötig" icon={AlertCircle}>
             <p className="muted small" style={{ marginBottom: 12 }}>
-              {due.length === 1 ? 'Eine Zahlung ist' : `${due.length} Zahlungen sind`} fällig oder ohne festen Tag und noch offen. Offene Zahlungen bleiben in der Prognose eingeplant, bis du sie bestätigst.
+              {due.length === 1 ? 'Eine Zahlung ist' : `${due.length} Zahlungen sind`} noch offen, weil der {t.day} fehlt oder du sie auf offen gesetzt hast. Offene Zahlungen bleiben in der Prognose eingeplant, bis du sie bestätigst.
             </p>
             <button type="button" className="btn block" onClick={() => setBulk(true)}><CheckCheck size={18} />Zahlungen bestätigen</button>
           </Card>
@@ -121,7 +128,7 @@ function DaysSheet({ items, title, onClose }: { items: FixedItem[]; title: strin
   };
   return (
     <Sheet title={`${title} eintragen`} onClose={onClose} onSubmit={save} footer={<button className="btn primary" disabled={!filled.length || wrong}>Speichern</button>}>
-      <p className="muted small">Tag im Monat von 1 bis 31. In kürzeren Monaten gilt der letzte Kalendertag. Leere Felder kannst du später ergänzen.</p>
+      <p className="muted small">Tag im Monat von 1 bis 31. In kürzeren Monaten gilt der letzte Kalendertag. {RULE} Leere Felder kannst du später ergänzen.</p>
       {wrong && <p className="error" role="alert">Der Tag liegt zwischen 1 und 31.</p>}
       <ul className="list">
         {items.map((i) => (
@@ -136,12 +143,14 @@ function DaysSheet({ items, title, onClose }: { items: FixedItem[]; title: strin
   );
 }
 
-/** Monatszahlung bestätigen, anpassen oder wieder öffnen. */
+/** Monatszahlung bestätigen, anpassen, auf offen setzen oder wieder der automatischen Buchung überlassen. */
 function PaymentSheet({ item, month, onClose }: { item: FixedItem; month: MonthKey; onClose: () => void }) {
   const today = useToday();
-  const { balances } = useFinance();
-  const existing = useStore((s) => s.data.payments[paymentId(item.id, month)]);
-  const due = dueDate(item, month);
+  const { balances, payments } = useFinance();
+  const id = paymentId(item.id, month);
+  const existing = payments.find((p) => p.id === id);
+  const stored = useStore((s) => s.data.payments[id]);
+  const due = bookingDate(item, month);
   const [form, set] = useForm({
     amount: moneyText(existing?.amount ?? itemAmount(item, month)),
     date: existing?.date ?? (due && due <= today ? due : today),
@@ -149,20 +158,26 @@ function PaymentSheet({ item, month, onClose }: { item: FixedItem; month: MonthK
   });
   const [recordedAt] = useState(existing?.confirmedAt ?? new Date().toISOString());
   const [error, setError] = useState('');
+  const record = (amount: number, status: 'booked' | 'open') => put('payments', {
+    id, itemId: item.id, month, kind: item.kind, name: item.name, amount, date: form.date,
+    confirmedAt: existing?.confirmedAt ?? new Date().toISOString(), balanceOverride: status === 'open' ? null : form.override, status,
+  });
   const save = () => {
     const amount = readMoney(form.amount);
     if (amount === null || amount < 0) return setError('Gib einen Betrag ein, zum Beispiel 12,50.');
-    commit(put('payments', {
-      id: paymentId(item.id, month), itemId: item.id, month, kind: item.kind, name: item.name, amount, date: form.date,
-      confirmedAt: existing?.confirmedAt ?? new Date().toISOString(), balanceOverride: form.override,
-    }));
+    commit(record(amount, 'booked'));
     onClose();
   };
+  // Ist der Buchungstag schon erreicht, muss „offen“ gespeichert werden, sonst bucht die App sofort wieder
+  const reopen = () => { commit(due && due <= today ? record(itemAmount(item, month), 'open') : remove('payments', id)); onClose(); };
+  const automatic = () => { commit(remove('payments', id)); onClose(); };
   return (
     <Sheet title={`${item.name}, ${formatMonth(month)}`} onClose={onClose} onSubmit={save} footer={<>
-      {existing && <button type="button" className="btn" onClick={() => { commit(remove('payments', existing.id)); onClose(); }}>Auf offen setzen</button>}
+      {existing && <button type="button" className="btn" onClick={reopen}>Auf offen setzen</button>}
+      {stored?.status === 'open' && due && <button type="button" className="btn" onClick={automatic}>Automatisch buchen</button>}
       <button className="btn primary">{existing ? 'Speichern' : `Als ${TEXT[item.kind].paid.toLowerCase()} bestätigen`}</button>
     </>}>
+      {existing?.auto && <p className="muted small">Automatisch gebucht. Weicht dein Konto ab, passe Betrag oder Tag an.</p>}
       <div className="grid2">
         <Field label="Betrag" error={error}><MoneyInput value={form.amount} invalid={!!error} onChange={(amount) => { set({ amount }); setError(''); }} /></Field>
         <Field label="Gebucht am"><DateInput value={form.date} max={today} onChange={(date) => set({ date, override: null })} /></Field>
@@ -183,7 +198,7 @@ export function PaymentChecklist({ list, selected, onChange }: { list: OpenPayme
       {list.map((o) => (
         <CheckRow key={key(o)} on={selected.has(key(o))} onChange={(on) => { const s = new Set(selected); if (on) s.add(key(o)); else s.delete(key(o)); onChange(s); }}>
           <span className="row between"><span className="break">{o.item.name}</span><Euro value={o.item.kind === 'income' ? o.amount : -o.amount} /></span>
-          <small className="muted">{formatMonth(o.month)}{o.due ? `, fällig ${formatDate(o.due)}` : ''}</small>
+          <small className="muted">{formatMonth(o.month)}{o.due ? `, Buchungstag ${formatDate(o.due)}` : ''}</small>
         </CheckRow>
       ))}
     </div>
@@ -201,7 +216,7 @@ function BulkSheet({ list, onClose }: { list: OpenPayment[]; onClose: () => void
   };
   return (
     <Sheet title="Zahlungen bestätigen" onClose={onClose} onSubmit={save} footer={<button className="btn primary" disabled={!chosen.length}>Ausgewählte bestätigen</button>}>
-      <p className="muted small">Gebucht wird zum Fälligkeitstag, ohne festen Tag zum heutigen Datum oder zum Ende des jeweiligen Monats. Liegt das vor deinem bestätigten Kontostand, ändert sich dieser nicht.</p>
+      <p className="muted small">Gebucht wird zum Buchungstag, ohne festen Tag zum heutigen Datum oder zum Ende des jeweiligen Monats. Liegt das vor deinem bestätigten Kontostand, ändert sich dieser nicht.</p>
       <PaymentChecklist list={list} selected={selected} onChange={setSelected} />
     </Sheet>
   );
@@ -210,6 +225,7 @@ function BulkSheet({ list, onClose }: { list: OpenPayment[]; onClose: () => void
 function ItemSheet({ kind, item, order, onClose }: { kind: FixedItem['kind']; item: FixedItem | null; order: number; onClose: () => void }) {
   const t = TEXT[kind];
   const today = useToday();
+  const { payments, balances } = useFinance();
   const current = monthOf(today);
   const firstMonth = item && monthOf(item.startDate) > current ? monthOf(item.startDate) : current;
   const [form, set] = useForm({
@@ -239,11 +255,21 @@ function ItemSheet({ kind, item, order, onClose }: { kind: FixedItem['kind']; it
     onClose();
   };
 
+  // Automatische Buchungen hängen am Posten. Was den Kontostand schon verändert hat, wird vor dem Löschen festgehalten.
+  const del = (i: FixedItem) => {
+    const anchor = latestBalance(balances);
+    const keep = payments.filter((p) => p.auto && p.itemId === i.id && anchor && !isIncluded({ ...p, recordedAt: p.confirmedAt }, anchor))
+      .map(({ auto: _, ...p }) => ({ ...p, status: 'booked' as const }));
+    commit(remove('fixedItems', i.id), ...keep.map((p) => put('payments', p)));
+    toast(`${t.one} gelöscht`, { undo: () => commit(put('fixedItems', i), ...keep.map((p) => remove('payments', p.id))) });
+    onClose();
+  };
+
   if (asking && item) {
     return (
       <Confirm title={`„${item.name}“ löschen?`} action="Löschen" onClose={() => setAsking(false)}
-        text="Der Posten verschwindet aus allen Monaten. Bereits bestätigte Zahlungen bleiben im Kontostand. Läuft die Zahlung nur aus, trage stattdessen ein Enddatum ein."
-        onConfirm={() => { commit(remove('fixedItems', item.id)); toast(`${t.one} gelöscht`, { undo: () => commit(put('fixedItems', item)) }); onClose(); }} />
+        text="Der Posten verschwindet aus allen Monaten. Bereits gebuchte Zahlungen bleiben im Kontostand. Läuft die Zahlung nur aus, trage stattdessen ein Enddatum ein."
+        onConfirm={() => del(item)} />
     );
   }
   return (
@@ -258,6 +284,7 @@ function ItemSheet({ kind, item, order, onClose }: { kind: FixedItem['kind']; it
           <input className="input" inputMode="numeric" placeholder="1 bis 31" value={form.day} aria-invalid={!!errors.day || undefined} onChange={(e) => set({ day: e.target.value.replace(/\D/g, '').slice(0, 2) })} />
         </Field>
       </div>
+      <p className="muted small">{form.day ? RULE : `Ohne ${t.day} bestätigst du die Zahlung jeden Monat selbst.`}</p>
       {changed && (
         <Field label="Neuer Betrag gilt ab">
           <select className="input" value={form.from} onChange={(e) => set({ from: e.target.value })}>

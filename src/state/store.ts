@@ -5,9 +5,10 @@ import { emptyData, type CollectionName, type Data, type RecordOf, type Settings
 import { initialData } from '../data/seed';
 import { upgradeData } from '../data/upgrade';
 import { IndexedDbStorage, type Op, type Storage } from '../data/storage';
-import type { FinanceData } from '../lib/finance';
+import { bookedPayments, type FinanceData } from '../lib/finance';
 import { today } from '../lib/dates';
 import { readMirror, writeMirror } from '../native/mirror';
+import { useToday } from './app';
 import { toast } from './toast';
 
 interface State { status: 'loading' | 'ready' | 'failed'; data: Data }
@@ -107,8 +108,10 @@ export function useList<K extends CollectionName>(collection: K): RecordOf<K>[] 
 }
 export const useSettings = (): Settings => useStore((s) => s.data.settings.settings);
 
+/** Finanzdaten samt automatisch gebuchter Zahlungen bis heute */
 export function useFinance(): FinanceData {
+  const today = useToday();
   const fixedItems = useList('fixedItems'), payments = useList('payments'), budgets = useList('budgets');
   const expenses = useList('expenses'), balances = useList('balances');
-  return useMemo(() => ({ fixedItems, payments, budgets, expenses, balances }), [fixedItems, payments, budgets, expenses, balances]);
+  return useMemo(() => ({ fixedItems, payments: bookedPayments(fixedItems, payments, today), budgets, expenses, balances }), [fixedItems, payments, budgets, expenses, balances, today]);
 }

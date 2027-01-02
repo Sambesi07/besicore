@@ -1,6 +1,5 @@
 import {
-  CandyOff, Dumbbell, Fuel, LayoutDashboard, ListTodo, Settings, ShoppingBag, Utensils, Wallet, type LucideProps,
-} from 'lucide-react';
+  CandyOff, Dumbbell, Fuel, LayoutDashboard, ListTodo, Settings, ShoppingBag, Utensils, Wallet, type LucideProps, ShoppingCart } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { DashboardCard, ExpenseCategory, LogCategory } from '../data/schema';
 import type { Route } from '../state/app';
@@ -58,6 +57,7 @@ export const CARD_META: Record<DashboardCard, { label: string; icon: Icon }> = {
   sugar: { label: 'Zucker Log', icon: CandyOff },
   tasks: { label: 'To-do-Liste', icon: ListTodo },
   budget: { label: 'Monatsbudget', icon: Wallet },
+  shopping: { label: 'Einkaufsliste', icon: ShoppingCart },
 };
 
 /** Sechseck mit stilisiertem B */

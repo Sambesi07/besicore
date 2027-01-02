@@ -10,13 +10,14 @@ import { href, selectDay, useDay } from '../../state/app';
 import { useList, useSettings, useStore } from '../../state/store';
 import { BalanceReminder } from '../finance/BalanceReminder';
 import { BudgetCard } from '../finance/BudgetCard';
+import { ShoppingCard } from './ShoppingCard';
 import { QuickAdd, TaskList } from '../tasks/TaskList';
 
 const wide = window.matchMedia('(min-width: 720px)');
 const useWide = () => useSyncExternalStore((cb) => { wide.addEventListener('change', cb); return () => wide.removeEventListener('change', cb); }, () => wide.matches);
 
 /** Ungefähre Kartenhöhen, um zwei Spalten in der gewählten Reihenfolge gleichmäßig zu füllen */
-const WEIGHT: Record<DashboardCard, number> = { gym: 2, hip: 2, neck: 2, sugar: 2, tasks: 3, budget: 7 };
+const WEIGHT: Record<DashboardCard, number> = { gym: 2, hip: 2, neck: 2, sugar: 2, tasks: 3, budget: 7, shopping: 3 };
 
 function TasksCard({ date }: { date: ISODate }) {
   const today = useDay((s) => s.today);
@@ -40,6 +41,7 @@ function TasksCard({ date }: { date: ISODate }) {
 
 function render(card: DashboardCard, date: ISODate) {
   if (card === 'tasks') return <TasksCard key={card} date={date} />;
+  if (card === 'shopping') return <ShoppingCard key={card} />;
   if (card === 'budget') return <BudgetCard key={card} date={date} />;
   return <WeekLog key={card} category={card} date={date} />;
 }

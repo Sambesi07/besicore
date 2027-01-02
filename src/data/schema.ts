@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isISODate } from '../lib/dates';
 
 /** Datenmodell. Jeder Datensatz trägt eine ID und `updatedAt` (Grundlage für Zusammenführen und Synchronisation). */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const id = z.string().min(1).max(200);
 const instant = z.string().refine((s) => !Number.isNaN(Date.parse(s)), 'Zeitpunkt ungültig');
@@ -25,7 +25,7 @@ export const EXPENSE_CATEGORIES = ['fuel', 'food', 'lifestyle'] as const;
 const expenseCategory = z.enum(EXPENSE_CATEGORIES);
 export type ExpenseCategory = z.infer<typeof expenseCategory>;
 
-export const DASHBOARD_CARDS = ['gym', 'hip', 'neck', 'sugar', 'tasks', 'budget'] as const;
+export const DASHBOARD_CARDS = ['gym', 'hip', 'neck', 'sugar', 'tasks', 'budget', 'shopping'] as const;
 const cardId = z.enum(DASHBOARD_CARDS);
 export type DashboardCard = z.infer<typeof cardId>;
 
@@ -173,13 +173,16 @@ const balance = z.object({ ...base, amount: cents, at: instant, createdAt: insta
 /** Vorgeschlagener Anfangskontostand, bis er bestätigt wurde. */
 const proposal = z.object({ ...base, amount: cents, date });
 
+/** Eintrag der Einkaufsliste */
+const shoppingItem = z.object({ ...base, title: z.string().min(1).max(200), done: z.boolean(), createdAt: instant });
+
 /** Löschvermerk, damit Zusammenführen gelöschte Einträge nicht zurückholt. */
 const tombstone = z.object({ ...base, collection: z.string(), recordId: id });
 
 export const collections = {
   settings, goals: goal, logs: log, workoutTypes: workoutType, exercises: exercise, routines: routine, images: image,
   tasks: task, taskRules: taskRule, fixedItems: fixedItem, payments: payment, budgets: budget, expenses: expense,
-  balances: balance, proposals: proposal, tombstones: tombstone,
+  balances: balance, proposals: proposal, shopping: shoppingItem, tombstones: tombstone,
 } as const;
 
 export type CollectionName = keyof typeof collections;
@@ -200,5 +203,6 @@ export type Payment = RecordOf<'payments'>;
 export type Budget = RecordOf<'budgets'>;
 export type Expense = RecordOf<'expenses'>;
 export type Balance = RecordOf<'balances'>;
+export type ShoppingItem = RecordOf<'shopping'>;
 
 export const emptyData = (): Data => Object.fromEntries(COLLECTION_NAMES.map((n) => [n, {}])) as unknown as Data;

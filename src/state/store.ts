@@ -14,7 +14,11 @@ import { toast } from './toast';
 interface State { status: 'loading' | 'ready' | 'failed'; data: Data }
 export const useStore = create<State>(() => ({ status: 'loading', data: emptyData() }));
 
-const storage: Storage = new IndexedDbStorage();
+const storage: Storage = new IndexedDbStorage('besicore', {
+  // Zeigt den Hinweis, andere Fenster zu schließen. Danach startet die App von selbst.
+  onBlocked: () => useStore.setState({ status: 'failed' }),
+  onOutdated: () => location.reload(),
+});
 const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('besicore');
 let queue: Promise<unknown> = Promise.resolve();
 let mirrorTimer: ReturnType<typeof setTimeout> | undefined;

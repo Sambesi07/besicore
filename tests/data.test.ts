@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { openDB } from 'idb';
 import { describe, expect, it } from 'vitest';
 import { createBackup, mergeData, parseBackup } from '../src/data/backup';
 import { CSV_EXPORTS, toCSV } from '../src/data/csv';
@@ -23,6 +24,17 @@ describe('Speicherung', () => {
     await second.apply([{ type: 'delete', collection: 'expenses', id: e.id }]);
     expect((await new IndexedDbStorage('t1').load()).expenses).toEqual({});
   });
+  it('erweitert die Datenbank der Vorversion ohne Datenverlust, auch wenn sie noch offen ist', async () => {
+    const d = data(), { shopping: _, ...before } = d;
+    const old = await openDB('t2', 1, { upgrade: (db) => { for (const c of Object.keys(before)) db.createObjectStore(c, { keyPath: 'id' }); } });
+    for (const [c, records] of Object.entries(before)) for (const r of Object.values(records)) await old.put(c, r);
+    let blocked = 0;
+    const next = new IndexedDbStorage('t2', { onBlocked: () => { blocked++; old.close(); } });
+    expect(await next.load()).toEqual(d);
+    expect(blocked).toBe(1);
+    await next.apply([{ type: 'put', collection: 'shopping', record: { id: 'a', updatedAt: SEED_TIME } }]);
+    expect(Object.keys((await next.load()).shopping)).toEqual(['a']);
+  });
 });
 
 describe('Sicherung', () => {
@@ -38,7 +50,7 @@ describe('Sicherung', () => {
     const old = { ...rest, dashboardOrder: ['calendar', 'budget', 'gym', 'hip', 'neck', 'sugar', 'tasks'], calendar: { selectedIds: null, showCalendarName: true } };
     const raw = JSON.stringify(createBackup({ ...d, settings: { settings: old } } as unknown as typeof d, '2027-01-01T00:00:00.000Z'));
     const s = upgradeData(parseBackup(raw).data, '2027-01-05').settings.settings;
-    expect(s).toEqual({ ...d.settings.settings, userName: 'Sambesi', autoFrom: '2027-01-05', dashboardOrder: ['budget', 'gym', 'hip', 'neck', 'sugar', 'tasks'] });
+    expect(s).toEqual({ ...d.settings.settings, userName: 'Sambesi', autoFrom: '2027-01-05', dashboardOrder: ['budget', 'gym', 'hip', 'neck', 'sugar', 'tasks', 'shopping'] });
     expect(upgradeData(d, '2027-01-05')).toBe(d);
     const own = { ...d, settings: { settings: { ...old, userName: 'Kim', updatedAt: '2027-01-01T00:00:00.000Z' } } } as unknown as typeof d;
     expect(upgradeData(own, '2027-01-05').settings.settings.userName).toBe('Kim');

@@ -69,7 +69,7 @@ export function initialData(todayIs: ISODate, seed: SeedFile | null = bundledSee
   const off = (time: string) => ({ on: false, time });
   data.settings.settings = {
     id: 'settings', updatedAt: SEED_TIME, userName: defaultName(seed),
-    dashboardOrder: ['gym', 'hip', 'neck', 'sugar', 'tasks', 'budget'],
+    dashboardOrder: ['gym', 'hip', 'neck', 'sugar', 'tasks', 'budget', 'shopping'],
     autoFrom: todayIs,
     gymRestWeekdays: [],
     reminders: {

@@ -40,7 +40,7 @@ test('Alle sieben Tage und Karten passen auf das kleinste iPhone', async ({ page
   await page.setViewportSize({ width: 320, height: 568 });
   await open(page);
   await expect(page.locator('.week')).toHaveCount(4);
-  await expect(page.locator('main section.glass')).toHaveCount(6);
+  await expect(page.locator('main section.glass')).toHaveCount(7);
   const boxes = await page.locator('.day').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => [r.left, r.right, r.width]));
   expect(boxes).toHaveLength(28);
   for (const [l, r, w] of boxes) { expect(l).toBeGreaterThanOrEqual(0); expect(r).toBeLessThanOrEqual(320); expect(w).toBeGreaterThanOrEqual(34); }
@@ -482,11 +482,11 @@ test('Gespeicherte Daten der Version mit Kalender laufen weiter', async ({ page 
   });
   await page.reload();
   await expect(page.locator('main h2').first()).toHaveText('Zucker Log');
-  await expect(page.locator('main section.glass')).toHaveCount(6);
+  await expect(page.locator('main section.glass')).toHaveCount(7);
   await expect(page.getByText('Kalendertermine')).toHaveCount(0);
   await expect(card(page, 'Gym Workout')).toContainText('1 / 4');
   await go(page, 'einstellungen');
-  await expect(card(page, 'Dashboard-Reihenfolge').getByRole('listitem')).toHaveCount(6);
+  await expect(card(page, 'Dashboard-Reihenfolge').getByRole('listitem')).toHaveCount(7);
   await expect(page.getByText('iPhone-Kalender')).toHaveCount(0);
   await go(page, 'gym');
   await expect(card(page, 'Trainingshistorie')).toContainText('Beine');
@@ -742,4 +742,40 @@ test('Fixe Posten buchen sich selbst, nach Feiertag und Wochenende am nächsten 
   await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
   await go(page, 'finanzen/uebersicht');
   await expect(tile('Aktueller Kontostand')).toHaveText(text('300,00 €'));
+});
+
+test('Einkaufsliste: unten im Dashboard eintragen, abhaken, entfernen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page);
+  await expect(page.locator('main h2').last()).toHaveText('Einkaufsliste');
+  const list = card(page, 'Einkaufsliste'), input = list.getByRole('textbox'), rows = list.getByRole('listitem');
+  for (const t of ['Milch', 'Eier', '  ', 'Spülmaschinentabletten_ohne_Duftstoffe_im_Vorratspack']) { await input.fill(t); await input.press('Enter'); }
+  await expect(rows).toHaveCount(3);
+  await expect(input).toBeFocused();
+  await expect(list.locator('.card-meta')).toHaveText('3 offen');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await input.fill('milch');
+  await list.getByRole('button', { name: 'Zur Einkaufsliste hinzufügen' }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByText('„Milch“ steht schon auf der Liste')).toBeVisible();
+
+  await list.getByRole('checkbox', { name: 'Milch' }).click();
+  await expect(rows.last()).toContainText('Milch');
+  await expect(list.locator('.card-meta')).toHaveText('2 offen');
+  await settle(page);
+  await page.reload();
+  await expect(list.getByRole('checkbox', { name: 'Milch' })).toBeChecked();
+  await list.getByRole('button', { name: 'Erledigte entfernen (1)' }).click();
+  await expect(rows).toHaveCount(2);
+  await page.getByRole('button', { name: 'Rückgängig' }).last().click();
+  await expect(rows).toHaveCount(3);
+  // Abgehaktes erneut eintragen setzt es wieder auf offen
+  await input.fill('Milch');
+  await input.press('Enter');
+  await expect(list.locator('.card-meta')).toHaveText('3 offen');
+  await list.getByRole('button', { name: 'Eier von der Einkaufsliste löschen' }).click();
+  await expect(rows).toHaveCount(2);
+  // Die Liste gilt unabhängig vom gewählten Tag
+  await page.getByRole('button', { name: 'Nächster Tag' }).click();
+  await expect(rows).toHaveCount(2);
 });

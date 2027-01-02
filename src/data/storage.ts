@@ -12,10 +12,22 @@ export interface Storage {
   replaceAll(data: Data): Promise<void>;
 }
 
+/** Erhöhen, sobald `collections` einen neuen Bereich bekommt. Vorhandene Bereiche bleiben dabei unverändert. */
+const DB_VERSION = 2;
+
+interface Events {
+  /** Ein anderes Fenster mit älterer Version hält die Datenbank offen. */
+  onBlocked?: () => void;
+  /** Ein anderes Fenster braucht eine neuere Datenbank, diese Verbindung ist jetzt geschlossen. */
+  onOutdated?: () => void;
+}
+
 export class IndexedDbStorage implements Storage {
   private db: Promise<IDBPDatabase>;
-  constructor(name = 'besicore') {
-    this.db = openDB(name, 1, {
+  constructor(name = 'besicore', { onBlocked, onOutdated }: Events = {}) {
+    this.db = openDB(name, DB_VERSION, {
+      blocked: () => onBlocked?.(),
+      blocking: (_current, _next, event) => { (event.target as IDBDatabase).close(); onOutdated?.(); },
       upgrade(db) {
         for (const c of COLLECTION_NAMES) if (!db.objectStoreNames.contains(c)) db.createObjectStore(c, { keyPath: 'id' });
       },
